@@ -190,3 +190,29 @@ def test_biped_fingers():
     assert m["Bip01 L Finger1"] == "finger_middle_0_L" and "Bip01 L Finger1Nub" not in m     # a mitten
     rows.append(("Bip01 L Finger2", "Bip01 L Hand", (0, 22, 39)))
     assert G.guess_bone_map(skel(rows), hero)["Bip01 L Finger1"] == "finger_index_0_L"
+
+
+def test_rig_with_the_heros_own_names_keeps_every_bone():
+    # a model rigged on the decompiled hero skeleton: props, twists and finger metas keep their own bones
+    hero = HERO + ["weaponPivot", "weapon", "weapon_offset", "arm_lower_L_TWIST", "finger_index_meta_L"]
+    s = skel([
+        ("root_motion", None, (0, 0, 0)),
+        ("pelvis", "root_motion", (0, 0, 40)),
+        ("spine_0", "pelvis", (0, 0, 46)), ("spine_1", "spine_0", (0, 0, 52)), ("spine_2", "spine_1", (0, 0, 58)),
+        ("spine_3", "spine_2", (0, 0, 62)), ("neck_0", "spine_3", (0, 0, 66)), ("head", "neck_0", (0, 0, 70)),
+        ("clavicle_L", "spine_3", (0, 3, 64)), ("arm_upper_L", "clavicle_L", (0, 8, 64)),
+        ("arm_lower_L", "arm_upper_L", (0, 18, 64)), ("arm_lower_L_TWIST", "arm_lower_L", (0, 22, 64)),
+        ("hand_L", "arm_lower_L", (0, 26, 64)), ("finger_index_meta_L", "hand_L", (1, 28, 64)),
+        ("finger_index_0_L", "finger_index_meta_L", (1, 30, 64)),
+        ("clavicle_R", "spine_3", (0, -3, 64)), ("arm_upper_R", "clavicle_R", (0, -8, 64)),
+        ("arm_lower_R", "arm_upper_R", (0, -18, 64)), ("hand_R", "arm_lower_R", (0, -26, 64)),
+        ("leg_upper_L", "pelvis", (0, 4, 40)), ("leg_lower_L", "leg_upper_L", (0, 4, 20)),
+        ("ankle_L", "leg_lower_L", (0, 4, 3)),
+        ("leg_upper_R", "pelvis", (0, -4, 40)), ("leg_lower_R", "leg_upper_R", (0, -4, 20)),
+        ("ankle_R", "leg_lower_R", (0, -4, 3)),
+        ("weaponPivot", "root_motion", (0, 0, 60)), ("weapon", "weaponPivot", (0, 0, 0)),
+        ("weapon_offset", "weapon", (0, 0, 0)),
+    ])
+    m, _kind = G.best_map(s, hero, {"ValveBiped.Bip01_Pelvis": "pelvis"})
+    for n in ("weapon_offset", "weapon", "arm_lower_L_TWIST", "finger_index_meta_L", "finger_index_0_L", "hand_R"):
+        assert m.get(n) == n, (n, m.get(n))

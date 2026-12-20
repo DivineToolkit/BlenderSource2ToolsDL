@@ -20,7 +20,7 @@ from typing import Dict, Iterable, List, Optional
 
 from . import scene as S
 
-__all__ = ["clean_name", "guess_bone_map", "count_core", "best_map", "drop_idle_copies"]
+__all__ = ["clean_name", "guess_bone_map", "count_core", "best_map", "with_exact_names", "drop_idle_copies"]
 
 _FBX = re.compile(r"FBXASC(\d{3})")
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
@@ -448,13 +448,24 @@ def best_map(skel: S.Skeleton, hero_names: Iterable[str], preset: Optional[Dict[
     """The bone map to use for ``skel``: the preset (e.g. ValveBiped) when it fits the rig, otherwise the guessed
     map with whatever preset entries do match on top.  Returns ``(map, "preset" | "guessed")``."""
     hero = set(hero_names)
+    names = [b.name for b in skel.bones]
     hits = {k: v for k, v in (preset or {}).items() if v in hero and _has_bone(skel, k)}
     if count_core(hits) >= 10:
-        return dict(preset), "preset"
+        return with_exact_names(preset, names, hero), "preset"
     guess = guess_bone_map(skel, hero)
     if count_core(guess) <= count_core(hits):
-        return dict(preset or {}), "preset"
+        return with_exact_names(preset or {}, names, hero), "preset"
     taken = set(hits.values())
     out = {k: v for k, v in guess.items() if v not in taken and k not in hits}
     out.update(hits)
-    return out, "guessed"
+    return with_exact_names(out, names, hero), "guessed"
+
+
+def with_exact_names(bone_map: Dict[str, str], names: Iterable[str], hero_names: Iterable[str]) -> Dict[str, str]:
+    """``bone_map`` with every bone already named like a hero bone mapped to that bone (a rig made on the hero's
+    own skeleton keeps its weapon, props, twists and fingers instead of falling back to an ancestor)."""
+    hero = set(hero_names)
+    exact = {n: n for n in names if n in hero}
+    out = {k: v for k, v in (bone_map or {}).items() if k not in exact}
+    out.update(exact)
+    return out

@@ -524,14 +524,18 @@ def add_physics(custom_col, hero_col, fit_arm, bone_map=None, kinds=None, log=No
 def _body_map_for(custom_col, hero_col, preset="valvebiped_to_deadlock"):
     preset_map = _load_bone_map(preset)
     raw = groups.get_str(custom_col, ATTR_BONE_MAP) if custom_col is not None else ""
+    arm = groups.armature_of(custom_col) if custom_col is not None else None
     if raw:
         try:
             m = json.loads(raw)
             if m:
-                return m
+                if arm is None or hero_col is None:
+                    return m
+                # maps stored before exact hero names counted: their props and twists fell back to an ancestor
+                return bonemap_guess.with_exact_names(m, [rig.s2_name(b) for b in arm.data.bones],
+                                                      [b.name for b in hero_skeleton(hero_col).bones])
         except ValueError:
             pass
-    arm = groups.armature_of(custom_col) if custom_col is not None else None
     if arm is None or hero_col is None:
         return preset_map
     sk = exporter.collect_skeleton(arm)[0]
