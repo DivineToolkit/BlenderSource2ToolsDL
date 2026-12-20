@@ -138,8 +138,8 @@ class SOURCE2_OT_replace_clip(bpy.types.Operator):
 
 
 class SOURCE2_OT_own_animation(bpy.types.Operator, ImportHelper):
-    """Use an animation made for your model (FBX, glTF or .blend with the model's skeleton) in place of the one
-    picked in the list"""
+    """Use an animation (FBX, glTF or .blend) made for your model or for a common rig like Mixamo's in place of
+    the one picked in the list"""
     bl_idname = "source2.own_animation"
     bl_label = "Use my animation"
 

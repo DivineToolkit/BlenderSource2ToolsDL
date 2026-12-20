@@ -659,6 +659,28 @@ def sample_action(act, arm_obj, full=None):
     return out
 
 
+def _other_rig(arms, hero_col):
+    """For an animation on a skeleton other than the model's (Mixamo and the like): ``(armature, {bone: hero
+    bone}, {"rotate_z", "scale"})`` placing it over the hero, or ``(None, {}, {})``."""
+    from . import exporter, hero_workflow as hw
+    from ..core import bonemap_guess, fitting
+    hero = hw.hero_skeleton(hero_col)
+    names = [b.name for b in hero.bones]
+    best = (None, {}, {})
+    for a in arms:
+        sk, blender = exporter.collect_skeleton(a, world=True)
+        back = {}
+        for b, nm in zip(sk.bones, blender):
+            b.name = bonemap_guess.clean_name(b.name)
+            back[b.name] = nm
+        m, _ = bonemap_guess.best_map(sk, names, hw._load_bone_map("valvebiped_to_deadlock"))
+        if "pelvis" in {v.lower() for v in m.values()} and len(m) > len(best[1]):
+            fit = fitting.compute_fit(sk, hero, m)
+            best = (a, {back[k]: v for k, v in m.items() if k in back},
+                    {"rotate_z": fit.rotate_z, "scale": fit.scale})
+    return best
+
+
 def load_own_animation(path, custom_col, hero_col, fit_arm, clip_name, name=None, fps=30.0, speed=1.0, hide=(),
                        loop=False, yaw=0.0, workspace=None):
     """Read an animation made for the custom model (``.fbx`` / ``.glb`` / ``.blend`` with its skeleton) as one for
@@ -681,8 +703,12 @@ def load_own_animation(path, custom_col, hero_col, fit_arm, clip_name, name=None
         arms = [o for o in col.all_objects if o.type == "ARMATURE"]
         arm = max(arms, key=lambda o: sum(b in o.data.bones for b in bm), default=None)
         bm = {k: v for k, v in bm.items() if arm is not None and k in arm.data.bones}
+        raw = groups.get_str(custom_col, hw.ATTR_FIT)
+        placed = json.loads(raw) if raw else {}
         if "pelvis" not in {v.lower() for v in bm.values()}:
-            raise ValueError("%s has no skeleton like the model's." % os.path.basename(path))
+            arm, bm, placed = _other_rig(arms, hero_col)
+            if arm is None:
+                raise ValueError("%s has no skeleton the hero's could follow." % os.path.basename(path))
         acts = [a for a in bpy.data.actions if a not in before["actions"]
                 and any(fc.data_path.startswith("pose.bones") for la in a.layers for st in la.strips
                         for bag in st.channelbags for fc in bag.fcurves)]
@@ -709,8 +735,6 @@ def load_own_animation(path, custom_col, hero_col, fit_arm, clip_name, name=None
             t = first + (last - first) * k / (count - 1)
             scene.frame_set(int(m_.floor(t)), subframe=t - m_.floor(t))
             frames.append(world(lambda b: arm.pose.bones[b].matrix))
-        raw = groups.get_str(custom_col, hw.ATTR_FIT)
-        placed = json.loads(raw) if raw else {}
         half = m_.radians(placed.get("rotate_z", 0.0)) * 0.5
         base = load_clip(codename_of(fit_arm), clip_name, workspace or workspace_of(fit_arm))
         out = R.retarget(rest, frames, bm, exporter.collect_skeleton(fit_arm)[0], hw.hero_skeleton(hero_col), base,
