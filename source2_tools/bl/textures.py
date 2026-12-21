@@ -19,7 +19,7 @@ import bpy
 
 from ..core.pipeline import texcheck
 from ..core.pipeline.materials import sanitize_name
-from . import groups, importer, materials_export as mx
+from . import groups, importer, materials_export as mx, meshsel
 
 __all__ = ["resolve_meshes", "list_materials", "set_color_texture", "set_normal_texture", "clear_normal_texture",
            "reload_texture", "assign_new_material", "rename_material", "select_material_faces", "load_hero_textures",
@@ -361,19 +361,13 @@ def _select_faces(faces, add=False):
             bmesh.update_edit_mesh(obj.data)
         else:
             me = obj.data
-            if not add:
-                me.polygons.foreach_set("select", [False] * len(me.polygons))
-                me.edges.foreach_set("select", [False] * len(me.edges))
-                me.vertices.foreach_set("select", [False] * len(me.vertices))
+            fsel = [p.select for p in me.polygons] if add else [False] * len(me.polygons)
+            vsel = [v.select for v in me.vertices] if add else [False] * len(me.vertices)
             for i in ids:
-                p = me.polygons[i]
-                p.select = True
-                for v in p.vertices:
-                    me.vertices[v].select = True
-            for e in me.edges:
-                if me.vertices[e.vertices[0]].select and me.vertices[e.vertices[1]].select:
-                    e.select = True
-            me.update()
+                fsel[i] = True
+                for v in me.polygons[i].vertices:
+                    vsel[v] = True
+            meshsel.set_selection(me, vsel, meshsel.flushed_edges(me, vsel), fsel)
         try:
             obj.select_set(True)
         except RuntimeError:

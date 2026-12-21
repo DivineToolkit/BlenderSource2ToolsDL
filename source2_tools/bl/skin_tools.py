@@ -16,7 +16,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
-from . import groups, importer, rig
+from . import groups, importer, meshsel, rig
 from ..core.bonemap_guess import mmd_deform_source
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "data", "bonemaps")
@@ -622,10 +622,9 @@ def select_influenced(obj, bone, threshold=0.01):
         bpy.ops.object.mode_set(mode="OBJECT")
     s = set(ids)
     me = obj.data
-    me.vertices.foreach_set("select", [v.index in s for v in me.vertices])
-    me.edges.foreach_set("select", [all(i in s for i in e.vertices) for e in me.edges])
-    me.polygons.foreach_set("select", [all(i in s for i in p.vertices) for p in me.polygons])
-    me.update()
+    vsel = [v.index in s for v in me.vertices]
+    meshsel.set_selection(me, vsel, meshsel.flushed_edges(me, vsel),
+                          [all(i in s for i in p.vertices) for p in me.polygons])
     return ids
 
 

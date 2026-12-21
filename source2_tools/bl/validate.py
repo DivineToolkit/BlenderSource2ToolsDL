@@ -13,7 +13,7 @@ import bmesh
 import bpy
 from mathutils import Matrix
 
-from . import groups, importer, rig
+from . import groups, importer, meshsel, rig
 
 ERROR, WARNING, INFO = "error", "warning", "info"
 _LIMIT = 5000
@@ -287,10 +287,7 @@ def _select_mesh(obj, items):
             if sel["FACE"][p.index]:
                 for v in p.vertices:
                     sel["VERT"][v] = True
-        me.vertices.foreach_set("select", sel["VERT"])
-        me.edges.foreach_set("select", sel["EDGE"])
-        me.polygons.foreach_set("select", sel["FACE"])
-        me.update()
+        meshsel.set_selection(me, sel["VERT"], sel["EDGE"], sel["FACE"])
         return n
     edit = True
     bm = bmesh.from_edit_mesh(obj.data)

@@ -11,7 +11,7 @@ Everything lives in one sidebar tab: **3D Viewport → N → Source2**.
 
 ## What you need
 
-- **Blender 5.2 LTS** (or newer)
+- **Blender 5.0** or newer (tested on 5.0 and 5.2 LTS)
 - **Deadlock** from Steam
 - **Counter-Strike 2 Workshop Tools**. They're free: in Steam go to *Library → Tools*, find *Counter-Strike 2 Workshop Tools* and install it.
   Deadlock doesn't come with the tool that turns your model into game files, so we borrow the one from CS2.
