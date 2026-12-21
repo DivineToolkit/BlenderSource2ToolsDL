@@ -37,6 +37,46 @@ def _update_check_set(_self, value):
     st.save()
 
 
+AUTO = {"tried": set(), "mute": False}   # lists already auto-loaded once; mute: index set by code, not a click
+
+
+def _later(op_name, **kw):
+    """Run ``source2.<op_name>(**kw)`` from a timer, outside the property update that asked for it."""
+    def go():
+        wm = bpy.context.window_manager
+        win = wm.windows[0] if wm and wm.windows else None
+        if win is None:
+            return None
+        with bpy.context.temp_override(window=win, screen=win.screen):
+            getattr(bpy.ops.source2, op_name)(**kw)
+        return None
+    bpy.app.timers.register(go, first_interval=0.05)
+
+
+def _hero_filter_update(self, _context):
+    _fill_once(self, "heroes", self.hero_filter, "refresh_heroes")
+
+
+def _clip_filter_update(self, _context):
+    _fill_once(self, "clips", self.clip_filter, "refresh_clips")
+
+
+def _fill_once(props, items, text, op_name):
+    """Typing in a search box fills its empty list, once: a failed load isn't retried on every key until the box
+    is cleared or the list fills."""
+    tried = AUTO["tried"]
+    if len(getattr(props, items)) or not text:
+        tried.discard(items)
+    elif items not in tried:
+        tried.add(items)
+        _later(op_name)
+
+
+def _clip_index_update(self, _context):
+    if not AUTO["mute"] and 0 <= self.clip_index < len(self.clips):
+        _later("play_clip", auto=True)
+
+
 class S2HeroItem(bpy.types.PropertyGroup):
     code: StringProperty()
     display: StringProperty()
@@ -72,7 +112,8 @@ class S2SceneProps(bpy.types.PropertyGroup):
     update_check: BoolProperty(name="Check for updates when Blender starts", get=_update_check_get,
                                set=_update_check_set)
     # hero
-    hero_filter: StringProperty(name="Search", description="Filter heroes by name", options={"TEXTEDIT_UPDATE"})
+    hero_filter: StringProperty(name="Search", description="Filter heroes by name", options={"TEXTEDIT_UPDATE"},
+                               update=_hero_filter_update)
     heroes: CollectionProperty(type=S2HeroItem)
     hero_index: IntProperty(default=-1)
     # model
@@ -137,9 +178,9 @@ class S2SceneProps(bpy.types.PropertyGroup):
     prune_threshold: FloatProperty(name="Prune below", default=0.02, min=0.0, max=0.5)
     smooth_strength: FloatProperty(name="Smooth strength", default=0.5, min=0.0, max=1.0)
     # animation
-    clip_filter: StringProperty(name="Search", options={"TEXTEDIT_UPDATE"})
+    clip_filter: StringProperty(name="Search", options={"TEXTEDIT_UPDATE"}, update=_clip_filter_update)
     clips: CollectionProperty(type=S2Clip)
-    clip_index: IntProperty(default=-1)
+    clip_index: IntProperty(default=-1, update=_clip_index_update)
     anim_mode: EnumProperty(name="Mode", default="game", items=(
         ("game", "Game-accurate", "Exactly what you'll see in Deadlock"),
         ("rotation", "Rotation only", "Keeps your model's proportions (spot weight problems)")))

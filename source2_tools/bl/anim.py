@@ -39,6 +39,7 @@ PROP_OWN_LENGTH = "s2_own_length"  # on an action that replaces a clip: 1 = with
 PROP_REST = "s2_replaces_rest"   # on an action that replaces a clip: the rest pose it was made on
 PROP_MODE = "s2_anim_mode"       # on actions made here: the mode they were baked in
 PROP_ACTION = "s2_anim_action"   # on actions made here (so re-baking replaces them)
+PROP_STAMP = "s2_anim_stamp"     # on actions made here: their keys when baked (later changes = edits)
 MODES = ("game", "rotation", "rotation_only")
 _EPS_T = 1e-7      # metres
 _EPS_R = 1e-7      # quaternion components
@@ -418,11 +419,37 @@ def apply_animation(anim, arm_obj, mode="game", strip_root_motion=False, start_f
         act.use_frame_range = False
     except (AttributeError, TypeError, ValueError):
         pass
+    act[PROP_STAMP] = _stamp(act)
     scene = bpy.context.scene
     scene.frame_set(int(start_frame))
     if progress:
         progress(1.0, "Animation applied")
     return stats
+
+
+def _stamp(act):
+    """Fingerprint of an action's keys: curves, key count and the sum of their times and values."""
+    curves = keys = 0
+    total = 0.0
+    for layer in act.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                for fc in bag.fcurves:
+                    n = len(fc.keyframe_points)
+                    co = [0.0] * (2 * n)
+                    fc.keyframe_points.foreach_get("co", co)
+                    curves, keys, total = curves + 1, keys + n, total + sum(co)
+    return "%d:%d:%.4f" % (curves, keys, total)
+
+
+def has_unsaved_edits(arm_obj):
+    """True when loading another clip would lose work: the skeleton's action was changed since it was baked, or
+    isn't one of ours. Actions that replace a clip are kept anyway."""
+    ad = arm_obj.animation_data
+    act = ad.action if ad is not None else None
+    if act is None or act.get(PROP_REPLACES):
+        return False
+    return not act.get(PROP_ACTION) or act.get(PROP_STAMP) != _stamp(act)
 
 
 # --------------------------------------------------------------------------- hero clips

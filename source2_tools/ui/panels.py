@@ -135,7 +135,7 @@ class SOURCE2_PT_hero(_Panel, bpy.types.Panel):
         if len(p.heroes):
             col.template_list("SOURCE2_UL_heroes", "", p, "heroes", p, "hero_index", rows=5)
         else:
-            col.label(text="Press refresh to list the heroes.", icon="INFO")
+            col.label(text="Type a name or press refresh to list the heroes.", icon="INFO")
         row = col.row(align=True)
         row.scale_y = 1.3
         row.operator("source2.import_hero", icon="IMPORT")
@@ -269,6 +269,8 @@ class SOURCE2_PT_anim(_Panel, bpy.types.Panel):
         row.operator("source2.refresh_clips", text="", icon="FILE_REFRESH")
         if len(p.clips):
             col.template_list("SOURCE2_UL_clips", "", p, "clips", p, "clip_index", rows=6)
+        else:
+            col.label(text="Type a name or press refresh to list the animations.", icon="INFO")
         col.prop(p, "anim_mode", expand=True)
         row = col.row(align=True)
         row.scale_y = 1.3

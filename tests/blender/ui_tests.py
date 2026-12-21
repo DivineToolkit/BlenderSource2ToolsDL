@@ -151,6 +151,45 @@ class WorkflowUITests(_Base):
         if res == {"FINISHED"}:
             self.assertGreater(len(p.clips), 0)
 
+    def test_typing_fills_lists_and_clicking_plays(self):
+        from source2_tools.ui import props
+        asked = []
+        real, props._later = props._later, lambda op, **kw: asked.append(op)
+        try:
+            p = bpy.context.scene.source2
+            props.AUTO["tried"].clear()
+            p.hero_filter = "gr"
+            p.hero_filter = "gra"
+            self.assertEqual(asked, ["refresh_heroes"])
+            p.hero_filter = ""
+            p.hero_filter = "g"
+            self.assertEqual(asked, ["refresh_heroes"] * 2)
+            p.clips.add().clip = "idle"
+            p.clip_filter = "id"
+            p.clip_index = 0
+            self.assertEqual(asked[-1], "play_clip")
+        finally:
+            props._later = real
+
+    def test_clicking_a_clip_keeps_unsaved_edits(self):
+        from source2_tools.bl import anim, groups as g
+        bpy.ops.source2.import_hero(code="necro")
+        p = bpy.context.scene.source2
+        if bpy.ops.source2.refresh_clips() != {"FINISHED"}:
+            self.skipTest("no clips in the workspace")
+        p.clip_index = 0
+        self.assertEqual(bpy.ops.source2.play_clip(play=False), {"FINISHED"})
+        arm = g.armature_of(state.hero())
+        self.assertFalse(anim.has_unsaved_edits(arm))
+        self.assertEqual(bpy.ops.source2.play_clip(play=False, auto=True), {"FINISHED"})
+        act = arm.animation_data.action
+        fc = next(fc for st in act.layers[0].strips for bag in st.channelbags for fc in bag.fcurves)
+        fc.keyframe_points[0].co.y += 0.5
+        self.assertTrue(anim.has_unsaved_edits(arm))
+        self.assertEqual(bpy.ops.source2.play_clip(play=False, auto=True), {"CANCELLED"})
+        self.assertIs(arm.animation_data.action, act)
+        self.assertEqual(bpy.ops.source2.play_clip(play=False), {"FINISHED"})
+
     def test_unplayable_clip_leaves_the_list(self):
         from source2_tools.bl import anim
         from source2_tools.core.pipeline.anim_export import UnplayableClip

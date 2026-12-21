@@ -7,7 +7,7 @@ from bpy_extras.io_utils import ImportHelper
 from ..bl import anim, groups
 from ..core.pipeline.anim_export import ToolError, UnplayableClip
 from ..core.pipeline.clips import ClipError
-from . import state
+from . import props, state
 
 
 def target_armature():
@@ -51,11 +51,12 @@ class SOURCE2_OT_refresh_clips(bpy.types.Operator):
 
 
 class SOURCE2_OT_play_clip(bpy.types.Operator):
-    """Load the selected animation onto the skeleton and play it"""
+    """Load the selected animation onto the skeleton and play it (clicking one in the list does this too)"""
     bl_idname = "source2.play_clip"
     bl_label = "Load & play"
 
     play: bpy.props.BoolProperty(default=True)
+    auto: bpy.props.BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
 
     def execute(self, context):
         p = context.scene.source2
@@ -65,13 +66,20 @@ class SOURCE2_OT_play_clip(bpy.types.Operator):
                 raise state.UserError("Pick an animation in the list.")
             name = p.clips[p.clip_index].clip
             arm = target_armature()
+            if self.auto and anim.has_unsaved_edits(arm):
+                raise state.UserError("Not loaded: the animation on the skeleton has changes. Replace in game to "
+                                      "keep them in place of %s, or Load & play to drop them." % name)
             try:
                 with state.progress("Animation") as pr:
                     _anim, stats = anim.load_and_apply(arm, name, mode=p.anim_mode, codename=anim.codename_of(arm),
                                                        workspace=anim.workspace_of(arm), progress=pr)
             except UnplayableClip as e:
                 p.clips.remove(p.clip_index)
-                p.clip_index = min(p.clip_index, len(p.clips) - 1)
+                props.AUTO["mute"] = True
+                try:
+                    p.clip_index = min(p.clip_index, len(p.clips) - 1)
+                finally:
+                    props.AUTO["mute"] = False
                 raise state.UserError("%s Removed it from the list." % str(e).splitlines()[0])
             context.scene.frame_set(context.scene.frame_start)
             if self.play and not bpy.app.background and not context.screen.is_animation_playing:
