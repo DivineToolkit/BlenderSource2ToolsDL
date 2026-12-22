@@ -242,7 +242,9 @@ class SOURCE2_PT_weights(_Panel, bpy.types.Panel):
         row = col.row()
         row.scale_y = 1.3
         row.operator("source2.bind", text="BIND", icon="MOD_ARMATURE")
-        col.operator("source2.weapon", icon="TOOL_SETTINGS")
+        row = col.row(align=True)
+        row.operator("source2.weapon", icon="TOOL_SETTINGS")
+        row.prop(p, "weapon_hand", text="")
         col.operator("source2.hide_part", icon="HIDE_ON")
         grid = col.grid_flow(columns=3, align=True)
         grid.operator("source2.rebind", text="REB")

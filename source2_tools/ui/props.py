@@ -170,6 +170,10 @@ class S2SceneProps(bpy.types.PropertyGroup):
     phys_to_cursor: BoolProperty(name="To 3D cursor", default=False,
                                  description="A new chain runs from the selected bone to the 3D cursor: put the "
                                              "cursor at the tip of the hair, tail or cloth first")
+    weapon_hand: EnumProperty(name="Hand", default="AUTO", items=(
+        ("AUTO", "Auto", "Each weapon goes to the hand it is in"),
+        ("L", "Left", "Replace the weapon in the hero's left hand"),
+        ("R", "Right", "Replace the weapon in the hero's right hand")))
     loose_hands: BoolProperty(name="Loose hands", default=False,
                               description="Fingers follow the hand instead of the hero's finger animation "
                                           "(for hands hidden in long sleeves, mittens...)")

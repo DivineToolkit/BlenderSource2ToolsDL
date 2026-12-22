@@ -205,7 +205,7 @@ class SOURCE2_OT_match_proportions(bpy.types.Operator):
 
 
 class SOURCE2_OT_weapon(bpy.types.Operator):
-    """Use the selected meshes as the hero's weapon: held where the hero holds theirs"""
+    """Use the selected meshes as the hero's weapon: held where the hero holds theirs, one per hand if they have two"""
     bl_idname = "source2.weapon"
     bl_label = "Use selected as weapon"
 
@@ -215,8 +215,11 @@ class SOURCE2_OT_weapon(bpy.types.Operator):
             if not sel:
                 raise state.UserError("Select your model's weapon meshes (after BIND).")
             _object_mode()
-            sf.attach_as_weapon(sel, state.fit())
-            return "%d mesh(es) now replace the hero's weapon" % len(sel)
+            try:
+                got = sf.attach_as_weapon(sel, state.fit(), context.scene.source2.weapon_hand)
+            except sf.FitError as e:
+                raise state.UserError(str(e))
+            return "%d mesh(es) now replace the hero's weapon (%s)" % (len(sel), ", ".join(sorted(got.values())))
         return state.run(self, "Weapon", go)
 
 

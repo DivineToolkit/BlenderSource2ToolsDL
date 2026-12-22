@@ -13,6 +13,7 @@ import bpy
 from mathutils import Matrix, Quaternion, Vector
 
 from source2_tools.bl import convert, display, exporter, groups, importer, rig
+from source2_tools.bl import hero_workflow as hw
 from source2_tools.bl import skeleton_fit as sf
 from source2_tools.bl import skin_tools
 from source2_tools.core import scene as S
@@ -491,7 +492,9 @@ class RigTests(unittest.TestCase):
         staff.data.transform(Matrix.Diagonal((0.02, 0.02, 0.8, 1.0)))   # long along Z
         hp = bpos(self.arm, "hand_R")
         staff.data.transform(Matrix.Translation(hp + Vector((-0.1, 0.0, 0.05))))
-        wj = sf.attach_as_weapon([staff], self.arm)
+        got = sf.attach_as_weapon([staff], self.arm)
+        self.assertEqual(list(got), ["R"])
+        wj = got["R"]
         self.assertEqual(rig.s2_name(self.arm.data.bones[wj]), "weapon")
         self.assertEqual([g.name for g in staff.vertex_groups], [wj])
         self.assertIs(groups.mesh_armature(staff), self.arm)
@@ -501,6 +504,53 @@ class RigTests(unittest.TestCase):
         self.assertAlmostEqual(mid[0], w.x, 4)                 # the grip is on the weapon bone
         self.assertAlmostEqual(mid[1], w.y, 4)
         self.assertAlmostEqual(mid[2] - 0.05, w.z, 4)          # held 5 cm below the middle of the staff
+
+    def two_handed(self):
+        """The hero with a gun mesh on a weapon bone in each hand, fitted to the model."""
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        table = HERO[:-1] + [("weapon_hand_L", 12, (0, 17, 39)), ("weapon_hand_R", 17, (0, -17, 39))]
+        n = len(table)
+        meshes = [_mesh(HERO, "body")]
+        for side, i in (("l", n - 2), ("r", n - 1)):
+            x, y, z = table[i][2]
+            meshes.append(S.Mesh(name="gun_" + side, positions=[(x, y, z), (x + 4, y, z), (x, y, z + 2)],
+                                 faces=[(0, 1, 2)], weights=[[(i, 1.0)]] * 3))
+        hero = importer.import_scene(S.Scene(skeleton=_skeleton(table), meshes=meshes, source_path="hero.dmx"),
+                                     {"name": "tt_hero", "kind": "hero", "textures": False})
+        custom = make_custom()
+        arm = sf.create_fit_skeleton(hero["collection"])["armature"]
+        sf.auto_fit(arm, custom["armature"], BM)
+        return hero["collection"], arm
+
+    def test_a_weapon_for_each_hand(self):
+        col, arm = self.two_handed()
+        self.assertEqual(sf.weapon_bones(arm), {"R": "weapon_hand_R", "L": "weapon_hand_L"})
+        swap = groups.new_group("tt_swap", "swap")
+        guns = {s: cube("mine_" + s, bpos(arm, "weapon_hand_" + s), 0.05, swap) for s in "LR"}
+        before = {s: points(g) for s, g in guns.items()}
+        sf.attach_as_weapon([guns["R"]], arm)
+        self.assertEqual(hw.swap_weapon_bones(swap, col), {"weapon_hand_R"})
+        self.assertEqual(len(hw.weapon_meshes(col, {"weapon_hand_R"})), 1)
+        sf.attach_as_weapon(list(guns.values()), arm)
+        for s, g in guns.items():
+            self.assertEqual([v.name for v in g.vertex_groups], ["weapon_hand_" + s])
+            self.assertTrue(all(close(a, b) for a, b in zip(points(g), before[s])))     # held already: stays put
+        self.assertEqual(hw.swap_weapon_bones(swap, col), {"weapon_hand_L", "weapon_hand_R"})
+
+    def test_a_weapon_for_a_chosen_hand(self):
+        _col, arm = self.two_handed()
+        gun = cube("mine", (0, 0, 0), 0.05)
+        self.assertEqual(sf.attach_as_weapon([gun], arm, "L"), {"L": "weapon_hand_L"})
+        self.assertLess((center(gun) - bpos(arm, "weapon_hand_L")).length, 0.04)        # brought to the hand
+
+    def test_both_weapons_in_one_mesh(self):
+        _col, arm = self.two_handed()
+        a, b = (bpos(arm, "weapon_hand_" + s) for s in "LR")
+        both = cube("both", (0, 0, 0), 0.05)
+        for v in both.data.vertices:
+            v.co += a if v.index % 2 else b
+        with self.assertRaises(sf.FitError):
+            sf.attach_as_weapon([both], arm)
 
     # ---- weight tools
     def test_add_all_influences(self):

@@ -25,15 +25,15 @@ from ..core import scene as S
 from ..core.formats import dmx_model
 from ..core.pipeline.materials import sanitize_name
 from ..core.pipeline.decompile import find_hero_vmdl as _find_vmdl
-from . import exporter, groups, importer, model_import, rig
+from . import exporter, groups, importer, model_import, rig, skin_tools
 
 __all__ = ["WorkflowError", "BuildResult", "import_hero", "hero_info", "hero_skeleton", "list_hero_meshes",
-           "default_replace_meshes", "default_replace_list", "prop_meshes", "swap_has_weapon", "import_custom_model",
+           "default_replace_meshes", "default_replace_list", "prop_meshes", "swap_weapon_bones", "weapon_meshes",
+           "import_custom_model",
            "adopt_meshes", "swap", "find_group", "list_available_heroes", "validate_swap", "build_mod",
            "load_custom_scene", "bone_map_for", "short_code", "add_physics", "physics_map", "without_fingers"]
 
 WEAPON_WORDS = ("weapon",)
-WEAPON_BONE = "weapon"
 ATTR_MESH = "s2_hero_mesh"           # vmdl render-mesh name of a hero mesh object
 ATTR_BONE_MAP = "s2_bone_map"        # JSON {custom bone: hero bone} on a custom collection
 ATTR_SOURCE, ATTR_FIT, ATTR_MOD = "s2_source", "s2_fit", "s2_mod_name"
@@ -136,19 +136,6 @@ _BODY_BONE = re.compile(r"^(root|pelvis|hip|spine|chest|neck|head|jaw|eye|brow|l
                         r"hat|hair|cloth|clothes|skirt|coat|cape|belt|breast|belly|eyelid|lid)s?(?![a-z])", re.I)
 
 
-def _weight_sums(obj, arm):
-    """{s2 bone name: summed weight} of a mesh's vertex groups that name a bone of ``arm``."""
-    names = {b.name: rig.s2_name(b) for b in arm.data.bones} if arm is not None else {}
-    idx = {g.index: names.get(g.name) for g in obj.vertex_groups}
-    out = {}
-    for v in obj.data.vertices:
-        for g in v.groups:
-            n = idx.get(g.group)
-            if n:
-                out[n] = out.get(n, 0.0) + g.weight
-    return out
-
-
 def prop_meshes(hero_col):
     """vmdl names of hero meshes that are props (ability items...): mostly skinned to non-body bones, like
     Rem's ``pillow_*`` / ``balloon_*``."""
@@ -157,7 +144,7 @@ def prop_meshes(hero_col):
     sums = {}
     arm = groups.armature_of(hero_col)
     for m in groups.meshes_of(hero_col):
-        tot = _weight_sums(m, arm)
+        tot = skin_tools.weight_sums(m, arm)
         key = m.get(ATTR_MESH) or m.name
         acc = sums.setdefault(key, [0.0, 0.0])
         acc[0] += sum(w for n, w in tot.items() if _BODY_BONE.match(n))
@@ -165,41 +152,58 @@ def prop_meshes(hero_col):
     return {k for k, (body, total) in sums.items() if total > 0 and body / total < 0.5}
 
 
-def swap_has_weapon(swap_col=None):
-    """True when the swapped model carries its own weapon (a mesh skinned >0.5 to the ``weapon`` bone)."""
+def swap_weapon_bones(swap_col=None, hero_col=None):
+    """The hero's weapon bones (s2 names) the swapped model puts its own weapon on (a vertex skinned >0.5 to one
+    of them or to a bone below it)."""
+    from . import skeleton_fit
     swap_col = swap_col or find_group("swap")
-    if swap_col is None:
-        return False
-    for m in groups.meshes_of(swap_col):
+    out = set()
+    for m in groups.meshes_of(swap_col) if swap_col is not None else []:
         arm = groups.mesh_armature(m)
         if arm is None:
             continue
-        wb = next((b.name for b in arm.data.bones if rig.s2_name(b) == WEAPON_BONE), None)
-        g = m.vertex_groups.get(wb) if wb else None
-        if g is None:
-            continue
-        for v in m.data.vertices:
-            for e in v.groups:
-                if e.group == g.index and e.weight > 0.5:
-                    return True
-    return False
+        for wb in set(skeleton_fit.weapon_bones(arm, hero_col).values()) if m.vertex_groups else ():
+            bone = arm.data.bones[wb]
+            idx = {m.vertex_groups[b.name].index for b in [bone] + list(bone.children_recursive)
+                   if b.name in m.vertex_groups}
+            if idx and any(e.group in idx and e.weight > 0.5 for v in m.data.vertices for e in v.groups):
+                out.add(rig.s2_name(bone))
+    return out
+
+
+def weapon_meshes(hero_col, bones):
+    """vmdl names of the hero's meshes held by ``bones`` (s2 names): those named like a weapon, else all."""
+    arm = groups.armature_of(hero_col)
+    under = set()
+    for b in arm.data.bones:
+        if rig.s2_name(b) in bones:
+            under |= {rig.s2_name(x) for x in [b] + list(b.children_recursive)}
+    sums = {}
+    for m in groups.meshes_of(hero_col):
+        acc = sums.setdefault(m.get(ATTR_MESH) or m.name, [0.0, 0.0])
+        for n, w in skin_tools.weight_sums(m, arm).items():
+            acc[0] += w if n in under else 0.0
+            acc[1] += w
+    held = {k for k, (on, total) in sums.items() if total > 0 and on / total > 0.5}
+    return {k for k in held if any(w in k.lower() for w in WEAPON_WORDS + ("gun",))} or held
 
 
 def default_replace_list(names, hero_col=None, swap_col=None):
-    """Hero meshes replaced by default: everything but weapons and props, plus the weapons when the model brings
-    its own (:func:`swap_has_weapon`)."""
+    """Hero meshes replaced by default: everything but weapons and props, plus the weapons the model brings its
+    own for (:func:`swap_weapon_bones`)."""
     try:
         props = prop_meshes(hero_col)
     except Exception:  # noqa: BLE001
         props = set()
     out = [n for n in default_replace_meshes(names) if n not in props]
     try:
-        own_weapon = swap_has_weapon(swap_col)
+        own = swap_weapon_bones(swap_col, hero_col)
+        held = weapon_meshes(hero_col, own) if own and hero_col is not None else set()
     except Exception:  # noqa: BLE001
-        own_weapon = False
-    if own_weapon:
-        out += [n for n in names if n not in out and any(w in n.lower() for w in WEAPON_WORDS)]
-    return out
+        own = held = set()
+    if own and hero_col is None:
+        held = {n for n in names if any(w in n.lower() for w in WEAPON_WORDS)}
+    return out + [n for n in names if n not in out and n in held]
 
 
 def list_hero_meshes(codename, workspace_root, hero_col=None, swap_col=None):

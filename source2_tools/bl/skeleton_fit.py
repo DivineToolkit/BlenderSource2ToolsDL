@@ -27,6 +27,7 @@ import bpy
 from mathutils import Matrix, Quaternion, Vector
 
 from . import exporter, groups, importer, rig, skin_tools
+from ..core import weapons
 
 PROP_DEFAULT = "s2_default"
 ATTR_FIT_HERO = "s2_fit_hero"
@@ -35,13 +36,15 @@ FIT_SUFFIX = "_fit"
 ORIGIN_EPS = 0.01          # metres: joints this close to the origin are world-origin helpers (they stay put)
 SNAP_EPS = 0.005           # metres: root-level joints this close to a mapped joint follow it
 AIM_EPS = 0.01             # metres: a mapped child this close to its parent gives no direction to aim at
+IN_HAND = 0.1              # metres: a weapon this close to the weapon bone is held
+NEAR_HAND = 0.6            # metres: a part this far from the hand can still belong to a held weapon
 BIND_METHODS = ("retarget", "hero_transfer", "auto")
 __all__ = ["FitError", "BIND_METHODS", "create_fit_skeleton", "find_fit", "find_fit_root", "hero_group_of",
            "hero_codename", "ordered_joints", "default_worlds", "default_local", "compute_model_scale",
            "scale_model_to_hero", "resolve_mapping", "auto_fit", "move_joint_keep_children",
            "snap_joint_to_selection", "reset_joint", "reset_all", "mirror_fit", "toggle_fit_mode", "fit_report",
            "validate_fit_skeleton", "deform_joints", "transfer_weights_from_posed_hero", "bind_to_fit",
-           "rebind_keep_weights", "apply_pose_as_rest", "match_hero_proportions", "attach_as_weapon",
+           "rebind_keep_weights", "apply_pose_as_rest", "match_hero_proportions", "attach_as_weapon", "weapon_bones",
            "add_all_influences", "write_frames", "rest_frames"]
 
 
@@ -1015,37 +1018,87 @@ def _grip_point(meshes, hand_pos, fit_arm):
     return g
 
 
-def attach_as_weapon(meshes, fit_arm, hand="hand_R", grip=None):
-    """Make ``meshes`` (a staff, a sword ...) the hero's weapon: moved so the grip sits on the hero's ``weapon``
-    bone and skinned 100% to it, so the game puts it in the hero's weapon hand.  ``grip``: position on the prop
-    (armature space) to hold it by (default: the point of its long axis nearest the fitted ``hand``).
-    Returns the weapon bone name."""
-    s2 = _s2(fit_arm)
-    idx = {v: k for k, v in s2.items()}
-    wj = idx.get("weapon")
-    if not wj:
-        raise FitError("this hero has no 'weapon' bone")
+def weapon_bones(arm, hero_col=None):
+    """``{"L" / "R": bone name of arm}``: what the hero holds its weapons with, most used first."""
+    bones = list(arm.data.bones)
+    at = {b.name: i for i, b in enumerate(bones)}
+    names = [rig.s2_name(b) for b in bones]
+    parents = [at[b.parent.name] if b.parent is not None else -1 for b in bones]
+    total = {}
+    hero_col = hero_col or hero_group_of(arm)
+    for m in groups.meshes_of(hero_col) if hero_col is not None else []:
+        for n, w in skin_tools.weight_sums(m, groups.mesh_armature(m)).items():
+            total[n] = total.get(n, 0.0) + w
+    found = weapons.weapon_bones(names, parents, total)
+    return {side: bones[names.index(n)].name for side, n in found.items()}
+
+
+def _reach(pts, at):
+    return min((p - at).length for p in pts)
+
+
+def _weapon_sides(objs, fit_arm, held, fr):
+    """{side: meshes}: each mesh goes to the hand that holds it, or to the hero's main weapon hand."""
+    main = next(iter(held))
+    if len(held) == 1:
+        return {main: list(objs)}
+    out = {}
+    for m in objs:
+        mw = _to_fit(fit_arm, m)
+        pts = [mw @ v.co for v in m.data.vertices]
+        if not pts:
+            continue
+        near = {s: _reach(pts, fr[b].translation) for s, b in held.items()}
+        if all(d < IN_HAND for d in near.values()):
+            raise FitError("%s reaches both hands. Separate the weapons, or choose the hand." % m.name)
+        mid = sum(pts, Vector()) / len(pts)
+        far = {s: (mid - fr[b].translation).length for s, b in held.items()}
+        side = min(far, key=far.get)
+        out.setdefault(side if far[side] < NEAR_HAND else main, []).append(m)
+    return out
+
+
+def attach_as_weapon(meshes, fit_arm, hand="AUTO", grip=None):
+    """Make ``meshes`` (a staff, a pair of guns ...) the hero's weapon: skinned 100% to the bone that holds the
+    hero's own.  ``hand``: "L", "R" or "AUTO" (each mesh goes to the hand it is in).
+
+    A weapon that is already in the model's hand stays there; otherwise it is moved so its grip sits on the
+    weapon bone.  ``grip``: position on the prop (armature space) to hold it by (default: the point of its long
+    axis nearest the fitted hand).  Returns ``{side: weapon bone name}`` of the hands that got a weapon."""
+    held = weapon_bones(fit_arm)
+    if not held:
+        raise FitError("this hero holds no weapon")
     objs = [m for m in meshes if m.type == "MESH"]
     if not objs:
         raise FitError("select the prop's meshes")
+    if hand != "AUTO" and hand not in held:
+        raise FitError("this hero has no weapon in the %s hand" % {"L": "left", "R": "right"}[hand])
     if bpy.context.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     fr = rest_frames(fit_arm)
-    if grip is None:
-        hj = idx.get(hand)
-        hp = fr[hj].translation if hj else Vector()
-        grip = _grip_point(objs, hp, fit_arm)
-    delta = fr[wj].translation - Vector(grip)
+    idx = {v: k for k, v in _s2(fit_arm).items()}
+    sides = {hand: objs} if hand != "AUTO" else _weapon_sides(objs, fit_arm, held, fr)
+    for side, part in sides.items():
+        _attach(part, fit_arm, held[side], idx.get("hand_" + side), fr, grip)
+    return {side: held[side] for side in sides}
+
+
+def _attach(objs, fit_arm, wj, hj, fr, grip):
+    at = fr[wj].translation
+    pts = [_to_fit(fit_arm, m) @ v.co for m in objs for v in m.data.vertices]
+    in_hand = grip is None and at.length > ORIGIN_EPS and pts and _reach(pts, at) < IN_HAND
+    if in_hand:
+        delta = Vector()
+    else:
+        delta = at - Vector(grip or _grip_point(objs, fr[hj].translation if hj else Vector(), fit_arm))
     for m in objs:
         for md in [x for x in m.modifiers if x.type == "ARMATURE"]:
             m.modifiers.remove(md)
         local = _to_fit(fit_arm, m).inverted().to_3x3() @ delta
-        co = [v.co + local for v in m.data.vertices]
-        m.data.vertices.foreach_set("co", [c for p in co for c in p])
+        m.data.vertices.foreach_set("co", [c for v in m.data.vertices for c in v.co + local])
         m.data.update()
         importer.set_weights(m, [[(wj, 1.0)]] * len(m.data.vertices))
         importer.bind(m, fit_arm)
-    return wj
 
 
 def add_all_influences(mesh, fit_arm, lock_weight=False):

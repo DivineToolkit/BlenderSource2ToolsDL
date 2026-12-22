@@ -144,7 +144,11 @@ then reshapes your model to the hero's limb lengths instead.
 
 **Your own weapon.** Got a staff, sword or wand? Select it after BIND and click *Use selected as weapon*. It goes
 where the hero's weapon goes (in their hand, with their weapon effects), and Build replaces the hero's weapon with
-it. In the bind pose it sits at the hero's feet; the animations put it in the hand.
+it. For some heroes it sits at the hero's feet in the bind pose; the animations put it in the hand.
+
+Heroes with a weapon in each hand (Haze): keep the left and right weapon as separate meshes, select all their parts
+and click the button once. Each goes to the hand it is in. Pick *Left* or *Right* next to the button to choose the
+hand yourself. Build then replaces only the weapons you brought.
 
 **Hide a covered part.** A hand that pokes through a long sleeve, a body under armour: select its bone on the fit
 skeleton and click *Delete the selected bones' faces*. Bones added for physics are left alone, so a cuff hanging

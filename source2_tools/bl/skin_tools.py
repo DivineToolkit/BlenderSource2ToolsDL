@@ -25,7 +25,21 @@ __all__ = ["list_bone_maps", "load_bone_map", "save_bone_map", "hierarchy", "rea
            "resolve_joint_map", "compute_retargeted_weights", "retarget_weights_by_bone_map",
            "apply_vertex_weights", "auto_weights", "bind_to_skeleton", "mirror_weights", "mirror_name",
            "selected_vertices", "smooth_weights", "copy_vertex_weights", "paste_vertex_weights", "hammer_weights",
-           "select_influenced", "lock_influence", "list_influences", "open_paint_weights", "deform_group_names"]
+           "select_influenced", "lock_influence", "list_influences", "open_paint_weights", "deform_group_names",
+           "weight_sums"]
+
+
+def weight_sums(obj, arm):
+    """{s2 bone name: summed weight} of a mesh's vertex groups that name a bone of ``arm``."""
+    names = {b.name: rig.s2_name(b) for b in arm.data.bones} if arm is not None else {}
+    idx = {g.index: names.get(g.name) for g in obj.vertex_groups}
+    out = {}
+    for v in obj.data.vertices:
+        for g in v.groups:
+            n = idx.get(g.group)
+            if n:
+                out[n] = out.get(n, 0.0) + g.weight
+    return out
 
 
 # --------------------------------------------------------------------------- bone map presets
