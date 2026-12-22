@@ -169,6 +169,24 @@ def test_native_cloth_keeps_runtime_weights():
     assert scene.skeleton.bones[weighted_index].name == "braid"
 
 
+def test_hidden_props_stay_on_the_hero_bones():
+    """A twin copies no scale: what the animations scale to nothing has to stay on the hero's own bones."""
+    from source2_tools.core import proportions
+
+    def rig(arm):
+        return skel([("pelvis", None, (0, 0, 40)), ("hand", "pelvis", (0, arm, 40)),
+                     ("bottle", "hand", (0, arm + 2, 40)), ("cork", "bottle", (0, arm + 3, 40))])
+
+    scene = S.Scene(skeleton=rig(10))
+    scene.meshes.append(S.Mesh("m", positions=[(0, 10, 40), (0, 12, 41), (0, 13, 41)],
+                               weights=[[(1, 1.0)], [(2, 1.0)], [(3, 1.0)]]))
+    twins = proportions.keep_proportions(scene, rig(20), ground=False, hidden={"Bottle"})
+    assert [t.source for t in twins] == ["pelvis", "hand"]
+    names = [b.name for b in scene.skeleton.bones]
+    assert [names[vw[0][0]] for vw in scene.meshes[0].weights] == ["hand_fit", "bottle", "cork"]
+    assert scene.meshes[0].positions == [(0, 10, 40), (0, 22, 41), (0, 23, 41)]     # on the hero's bones
+
+
 def test_fixed_cloth_anchors_can_keep_body_proportions():
     doc = kv3.Document({"rootNode": {"_class": "RootNode", "children": []}})
     vmdl.add_cloth_chain(doc, "thigh", [{"joint_name": "thigh", "simulate": False, "allow_rotation": False}])

@@ -246,6 +246,10 @@ touches or overwrites anyone else's mods.
 second head. Select meshes of your model and open **Selected shows** to make them appear only together with one of
 those parts. Which parts there are depends on the hero.
 
+Some props are hidden by their bone instead: the animations shrink it to nothing (Billy's bottle, Graves' jar). To
+make yours show and hide the same way, weight it fully to that bone (`bottle`) on the fit skeleton. The name of the
+mesh doesn't matter.
+
 **Before you play.** Build tries your model on the hero's standing animation and looks over the animations you replaced.
 It tells you when the character lies down, faces the wrong way, tears apart, isn't bound somewhere or has one bone for
 all fingers. The mod is still built: have a look at what it says.

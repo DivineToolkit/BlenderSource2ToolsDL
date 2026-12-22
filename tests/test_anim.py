@@ -6,7 +6,7 @@ import struct
 
 import pytest
 
-from source2_tools.core.formats import dmx_anim, gltf
+from source2_tools.core.formats import dmx, dmx_anim, gltf
 from source2_tools.core.pipeline import anim_export
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -243,3 +243,32 @@ def test_unplayable_clips_hidden(tmp_path):
     assert [c.name for c in anim_export.list_clips("necro", ws)] == ["run_n", "idle"]
     assert anim_export.unplayable_clips("necro", ws) == {"shoot_idle"}
     assert not anim_export.clips_probed("necro", ws)
+
+
+def test_hidden_bones(tmp_path):
+    E = dmx.Element
+
+    def clip(path, scales):
+        channels = []
+        for bone, values in scales.items():
+            layer = E("DmeFloatLogLayer")
+            layer.set("values", "float_array", values)
+            log = E("DmeFloatLog")
+            log.set("layers", "element_array", [layer])
+            ch = E("DmeChannel", bone + "_s")
+            ch.set("toElement", "element", E("DmeTransform", bone))
+            ch.set("toAttribute", "string", "scale")
+            ch.set("log", "element", log)
+            channels.append(ch)
+        anim, alist, root = E("DmeChannelsClip", "clip"), E("DmeAnimationList"), E("DmElement", "root")
+        anim.set("channels", "element_array", channels)
+        alist.set("animations", "element_array", [anim])
+        root.set("animationList", "element", alist)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        dmx.save(root, str(path))
+
+    clip(tmp_path / "animation" / "idle.dmx", {"bottle": [0.0], "wing": [0.5], "hand": [1.0]})
+    clip(tmp_path / "animation" / "ag2" / "cast.dmx", {"jar": [1.0, 0.0, 1.0], "bottle": [1.3]})
+    clip(tmp_path / "models" / "body.dmx", {"skipped": [0.0]})
+    (tmp_path / "broken.dmx").write_bytes(b"not a dmx")
+    assert dmx_anim.hidden_bones(str(tmp_path), ["models/body.dmx"]) == {"bottle", "jar"}

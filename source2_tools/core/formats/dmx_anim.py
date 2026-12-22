@@ -5,11 +5,14 @@ The DMX skeleton is already in Source space, so no axis conversion is needed (un
 """
 from __future__ import annotations
 
-from typing import List, Optional
+import os
+from typing import List, Optional, Set
 
 from ..scene import AnimFrame, quat_normalize
 from . import dmx
 from .gltf import NamedAnimation, _slerp
+
+HIDDEN_SCALE = 0.02          # a bone scaled below this shows nothing
 
 
 def _joint_names(root):
@@ -117,4 +120,29 @@ def load_animations(path, names: Optional[List[str]] = None, fps: Optional[float
                 fr.transforms[index[nm]] = (tuple(p), quat_normalize(tuple(q)))
             anim.frames.append(fr)
         out.append(anim)
+    return out
+
+
+def hidden_bones(folder, skip=()) -> Set[str]:
+    """Bones that some clip below ``folder`` scales to nothing: how heroes hide a prop that is part of their body
+    mesh.  ``skip``: files to leave out (the render meshes), relative to ``folder``."""
+    skip = {os.path.normcase(os.path.join(folder, *s.split("/"))) for s in skip}
+    out = set()
+    for at, _dirs, files in os.walk(folder):
+        for name in files:
+            path = os.path.join(at, name)
+            if not name.lower().endswith(".dmx") or os.path.normcase(path) in skip:
+                continue
+            try:
+                alist = dmx.load(path).get("animationList")
+            except (dmx.DmxError, OSError):
+                continue
+            for clip in alist.get("animations") or [] if alist is not None else []:
+                for ch in clip.get("channels") or []:
+                    bone, log = ch.get("toElement"), ch.get("log")
+                    if ch.get("toAttribute") != "scale" or bone is None or log is None or bone.name in out:
+                        continue
+                    lay = _layer(log)
+                    if lay is not None and min(lay.get("values") or [1.0]) < HIDDEN_SCALE:
+                        out.add(bone.name)
     return out
