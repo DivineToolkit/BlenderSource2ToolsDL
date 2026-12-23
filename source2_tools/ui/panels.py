@@ -155,6 +155,7 @@ class SOURCE2_PT_model(_Panel, bpy.types.Panel):
         row.scale_y = 1.3
         row.operator("source2.import_model", icon="FILE_3D")
         col.operator("source2.use_selected", icon="RESTRICT_SELECT_OFF")
+        col.operator("source2.link_textures", icon="TEXTURE")
         cust = state.custom(False)
         if cust is not None:
             col.label(text="%s: %d mesh(es)" % (cust.name, len(groups.meshes_of(cust))), icon="OBJECT_DATA")

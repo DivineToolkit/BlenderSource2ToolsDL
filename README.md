@@ -66,13 +66,18 @@ It sorts out the annoying stuff for you:
 - **Any rig works.** Blender (`upper_arm.L`), Mixamo (`LeftArm`), Source (`ValveBiped`) or short names like `armu.l`: it
   figures out which bone is the hip, spine, arms, legs, head, ears and tail.
 - **Missing textures get found.** Downloaded files often point at someone else's computer. It looks for the
-  texture next to the model instead.
+  texture next to the model instead, or for one named like the material (`Skin` → `Skin.png`).
 - **Props come along.** Loose pieces like a staff or a hat get attached to the nearest bone so they move with the model.
 - **MikuMikuDance models work too.** Japanese bone names (`腕`, `ひじ`, `足首`...) are recognised like the others.
 - **Any size, any direction.** A model that's huge, tiny, below the floor or facing backwards gets fixed automatically.
   Even rigs with left and right mixed up in the bone names get spotted (it checks which way the shoes point).
 
 Already have the model in your file? Select its meshes and click **Use selected meshes as the model**.
+
+Textures in another folder? Click **Textures from folder** and pick it: each material gets the image with its name,
+plus its normal map if there is one (`Skin_normal.png`). It works on the selected meshes, or on the whole model when
+none is selected, and tells you which materials had no match. Textures that already work stay, unless you tick
+**Replace existing**.
 
 By default your model gets turned to face the same way as the hero and scaled to the hero's height. Its shape
 isn't touched, only its overall size. Untick *Fit to the hero* to keep it exactly as it is.

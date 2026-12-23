@@ -20,6 +20,7 @@ from mathutils import Vector
 
 from ..core import bonemap_guess
 from ..core import scene as S
+from ..core.pipeline import texcheck
 from . import exporter, groups, importer
 
 BLENDER_EXTS = (".fbx", ".obj", ".glb", ".gltf", ".blend")
@@ -77,17 +78,17 @@ def find_image(name, model_path):
     return candidates[0] if len(candidates) == 1 else ""
 
 
+def images_in(folder):
+    """Image files directly inside ``folder``."""
+    with os.scandir(folder) as entries:
+        return sorted(e.path for e in entries if e.name.lower().endswith(_IMAGE_EXTS) and e.is_file())
+
+
 def _sidecar_color(material, model_path):
     """Use an unambiguous, material-named albedo when a file has no color image."""
-    prefix = material.casefold()
-    stems = {prefix + suffix for suffix in ("_base_color", "_basecolor", "_albedo", "_diffuse")}
-    hits = set()
-    for folder in set(_search_dirs(model_path)):
-        for entry in os.scandir(folder):
-            stem, ext = os.path.splitext(entry.name.casefold())
-            if stem in stems and ext in _IMAGE_EXTS and entry.is_file():
-                hits.add(os.path.normcase(entry.path))
-    return hits.pop() if len(hits) == 1 else ""
+    files = {os.path.normcase(p) for d in _search_dirs(model_path) for p in images_in(d)}
+    hits = texcheck.match_textures(material, files)
+    return hits[0] if len(hits) == 1 else ""
 
 
 def image_path(img):

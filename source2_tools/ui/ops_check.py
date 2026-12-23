@@ -6,7 +6,7 @@ import os
 
 import bpy
 
-from ..bl import groups, hero_workflow as hw, shader_preview, textures, validate
+from ..bl import groups, hero_workflow as hw, model_import, shader_preview, textures, validate
 from . import state
 
 
@@ -102,6 +102,46 @@ class SOURCE2_OT_hero_textures(bpy.types.Operator):
         return state.run(self, "Hero textures", go)
 
 
+class SOURCE2_OT_link_textures(bpy.types.Operator):
+    """Pick a folder: every material gets the image with the same name (Skin: Skin.png, Skin_normal.png).
+    Works on the selected meshes, or on your whole model when none is selected"""
+    bl_idname = "source2.link_textures"
+    bl_label = "Textures from folder"
+    bl_options = {"UNDO"}
+
+    directory: bpy.props.StringProperty(subtype="DIR_PATH", options={"SKIP_SAVE"})
+    filter_folder: bpy.props.BoolProperty(default=True, options={"HIDDEN"})
+    filter_image: bpy.props.BoolProperty(default=True, options={"HIDDEN"})
+    replace: bpy.props.BoolProperty(name="Replace existing", default=False,
+                                    description="Also replace textures that already work")
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        def go():
+            folder = bpy.path.abspath(self.directory)
+            if not os.path.isdir(folder):
+                raise state.UserError("Pick the folder holding the textures.")
+            if not model_import.images_in(folder):
+                raise state.UserError("No images in %s" % folder)
+            meshes = state.selected_meshes(context) or _check_meshes(context)
+            mats = [r.material for r in textures.list_materials(meshes)]
+            if not mats:
+                raise state.UserError("These meshes have no materials.")
+            res = textures.link_textures(mats, folder, replace=self.replace)
+            msg = "Linked %d of %d materials" % (len(res.linked), len(mats))
+            if res.kept:
+                msg += ", %d kept their texture" % len(res.kept)
+            for label, left in (("No match", res.unmatched), ("Several matches", res.ambiguous)):
+                if left:
+                    msg += ". %s: %s" % (label, ", ".join(m.name for m in left))
+            state.log_to(self)(msg)
+            return msg
+        return state.run(self, "Textures from folder", go)
+
+
 class SOURCE2_OT_uv_editor(bpy.types.Operator):
     """Open the UV Editor on the selected meshes"""
     bl_idname = "source2.uv_editor"
@@ -176,4 +216,4 @@ class SOURCE2_OT_shader_preview(bpy.types.Operator):
 
 
 CLASSES = (SOURCE2_OT_shader_preview, SOURCE2_OT_validate, SOURCE2_OT_check_uvs, SOURCE2_OT_select_issue, SOURCE2_OT_hero_textures,
-           SOURCE2_OT_uv_editor, SOURCE2_OT_uv_snapshot, SOURCE2_OT_checker)
+           SOURCE2_OT_link_textures, SOURCE2_OT_uv_editor, SOURCE2_OT_uv_snapshot, SOURCE2_OT_checker)

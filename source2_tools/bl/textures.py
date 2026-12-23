@@ -13,19 +13,20 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import namedtuple
 
 import bmesh
 import bpy
 
 from ..core.pipeline import texcheck
 from ..core.pipeline.materials import sanitize_name
-from . import groups, importer, materials_export as mx, meshsel
+from . import groups, importer, materials_export as mx, meshsel, model_import
 
 __all__ = ["resolve_meshes", "list_materials", "set_color_texture", "set_normal_texture", "clear_normal_texture",
            "reload_texture", "assign_new_material", "rename_material", "select_material_faces", "load_hero_textures",
            "hero_texture_dir", "hero_texture_files", "open_folder", "open_uv_editor", "uv_snapshot", "checker_on",
            "checker_off", "checker_active", "check_uvs", "check_textures", "select_items", "convert_to_png",
-           "selected_faces", "CheckItem", "MaterialRow"]
+           "selected_faces", "CheckItem", "MaterialRow", "link_textures", "LinkResult"]
 
 PROP_HERO_TEX = "s2_hero_texture"
 PROP_HERO_VMAT = "s2_hero_vmat"
@@ -235,6 +236,37 @@ def clear_normal_texture(mat):
             nt.nodes.remove(node)
             n += 1
     return n
+
+
+LinkResult = namedtuple("LinkResult", "linked kept unmatched ambiguous")
+
+
+def _match_material(mat, files, role):
+    name = mx.shader_material_name(mat)
+    return (texcheck.match_textures(name, files, role)
+            or texcheck.match_textures(model_import.strip_suffix(name), files, role))
+
+
+def link_textures(materials, folder, replace=False):
+    """Give each material the colour and normal images in ``folder`` named after it.  Working textures stay unless
+    ``replace``; images only packed in the .blend don't count, the build needs a file.  Returns a
+    :class:`LinkResult` of material lists, sorted by what happened to the colour."""
+    files = model_import.images_in(folder)
+    res = LinkResult([], [], [], [])
+    checker_off(materials)
+    for mat in materials:
+        color, normal = (_match_material(mat, files, role) for role in ("color", "normal"))
+        has_color = bool(mx.file_path(mx.color_image_node(mat)))
+        if len(color) == 1 and (replace or not has_color):
+            set_color_texture(mat, color[0])
+            res.linked.append(mat)
+        elif has_color:
+            res.kept.append(mat)
+        else:
+            (res.ambiguous if color else res.unmatched).append(mat)
+        if len(normal) == 1 and (replace or not mx.file_path(mx.normal_image_node(mat)[0])):
+            set_normal_texture(mat, normal[0])
+    return res
 
 
 def reload_texture(mat):

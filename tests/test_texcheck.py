@@ -4,6 +4,15 @@ import struct
 import zlib
 
 from source2_tools.core.pipeline import texcheck as tc
+
+
+def test_match_textures_by_material_name():
+    files = ["t/top_01.png", "t/top_02.png", "t/Body.png", "t/body_BaseColor.png", "t/body_n.png", "t/x.png", "t/x.tga"]
+    assert tc.match_textures("TOP_01", files) == ["t/top_01.png"]
+    assert tc.match_textures("top_03", files) == tc.match_textures("top", files) == []
+    assert tc.match_textures("Body", files) == ["t/body_BaseColor.png"]
+    assert tc.match_textures("Body", files, "normal") == ["t/body_n.png"]
+    assert len(tc.match_textures("x", files)) == 2
 from source2_tools.core.pipeline.materials import HeroMaterial, sanitize_name, write_vmat
 
 

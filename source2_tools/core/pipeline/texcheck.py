@@ -14,7 +14,7 @@ import zlib
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 __all__ = ["S2_SETTINGS", "image_info", "is_pow2", "texture_issues", "polygon_area", "uv_face_flags",
-           "overlapping_faces", "write_checker_png", "SUPPORTED_EXT", "CONVERT_EXT", "level_rank"]
+           "overlapping_faces", "write_checker_png", "SUPPORTED_EXT", "CONVERT_EXT", "level_rank", "match_textures"]
 
 #: formats the Source 2 resource compiler reads directly
 SUPPORTED_EXT = (".png", ".tga", ".jpg", ".jpeg", ".psd", ".tif", ".tiff")
@@ -33,6 +33,22 @@ S2_SETTINGS = {
     "s2_rim_light": ("float", 0.15, 0.0, 1.0),
     "s2_self_illum": ("path", "", None, None),        # emissive mask image
 }
+
+
+#: name endings per role, best first; every ending of one group is equally good
+_ROLE_ENDINGS = {"color": (("_base_color", "_basecolor", "_albedo", "_diffuse"), ("",)),
+                 "normal": (("_normal", "_normalmap", "_norm", "_nrm", "_n"),)}
+
+
+def match_textures(material: str, files: Iterable[str], role: str = "color") -> List[str]:
+    """The ``files`` named after ``material`` (any case).  More than one: the name alone can't tell them apart."""
+    stems = [(os.path.splitext(os.path.basename(f))[0].casefold(), f) for f in files]
+    for endings in _ROLE_ENDINGS[role]:
+        names = {material.casefold() + e for e in endings}
+        hits = [f for stem, f in stems if stem in names]
+        if hits:
+            return hits
+    return []
 
 
 def level_rank(level: str) -> int:

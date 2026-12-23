@@ -237,6 +237,39 @@ class TexturesTests(unittest.TestCase):
         p2 = tx.uv_snapshot([t], os.path.join(self.tmp, "whole.png"), size=64, antialias=False, line_color="red")
         self.assertTrue(os.path.isfile(p2))
 
+    def test_link_textures_from_folder(self):
+        folder = os.path.join(self.tmp, "tex")
+        os.makedirs(folder)
+        for f in ("top_01.png", "top_02.png", "SHOES.png", "shoes_n.png", "kept.png", "gone.png", "dup.png", "dup.tga"):
+            write_png(os.path.join(folder, f))
+        own = write_png(os.path.join(self.tmp, "own.png"))
+        t = plane()
+        mats = {n: new_material(n) for n in ("top_01", "top_02", "top_03", "shoes.001", "dup")}
+        mats["kept"] = new_material("kept", own)
+        mats["gone"] = new_material("gone", os.path.join(self.tmp, "missing.png"))
+        mats["renamed"] = new_material("renamed")
+        mats["renamed"][importer.MAT_NAME] = "top_01"
+        packed = bpy.data.images.load(own)
+        packed.pack()
+        packed.filepath = os.path.join(self.tmp, "elsewhere.png")
+        mats["packed"] = new_material("packed", own)
+        mx.color_image_node(mats["packed"]).image = packed
+        write_png(os.path.join(folder, "packed.png"))
+
+        def color(n):
+            return os.path.basename(mx.file_path(mx.color_image_node(mats[n])))
+        res = tx.link_textures(list(mats.values()), folder)
+        self.assertEqual({m.name for m in res.linked}, {"top_01", "top_02", "shoes.001", "gone", "renamed", "packed"})
+        self.assertEqual([m.name for m in res.kept], ["kept"])
+        self.assertEqual([m.name for m in res.unmatched], ["top_03"])
+        self.assertEqual([m.name for m in res.ambiguous], ["dup"])
+        self.assertEqual([color(n) for n in ("top_01", "top_02", "shoes.001", "gone", "renamed", "kept")],
+                         ["top_01.png", "top_02.png", "SHOES.png", "gone.png", "top_01.png", "own.png"])
+        self.assertEqual(os.path.basename(mx.file_path(mx.normal_image_node(mats["shoes.001"])[0])), "shoes_n.png")
+        tx.link_textures(list(mats.values()), folder, replace=True)
+        self.assertEqual(color("kept"), "kept.png")
+        self.assertIsNone(mx.color_image_node(mats["top_03"]))
+
     def test_hero_texture_lookup(self):
         """load_hero_textures with an already extracted hero_materials folder (no game needed)."""
         from source2_tools.core import scene as S

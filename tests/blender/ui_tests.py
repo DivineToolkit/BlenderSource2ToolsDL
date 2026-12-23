@@ -70,6 +70,19 @@ class RegisterTests(_Base):
         self.assertEqual(bpy.ops.source2.bind(), {"CANCELLED"})
         self.assertEqual(bpy.ops.source2.build(), {"CANCELLED"})
 
+    def test_link_textures_button(self):
+        bpy.ops.mesh.primitive_cube_add()
+        mat = bpy.data.materials.new("Skin")
+        bpy.context.object.data.materials.append(mat)
+        folder = os.path.join(self.appdata, "tex")
+        os.makedirs(folder)
+        self.assertEqual(bpy.ops.source2.link_textures(directory=folder), {"CANCELLED"})
+        img = bpy.data.images.new("skin", 4, 4)
+        img.filepath_raw, img.file_format = os.path.join(folder, "skin.png"), "PNG"
+        img.save()
+        self.assertEqual(bpy.ops.source2.link_textures(directory=folder), {"FINISHED"})
+        self.assertTrue(any(n.bl_idname == "ShaderNodeTexImage" for n in mat.node_tree.nodes))
+
     def test_shader_preview_button_opens_image(self):
         bpy.ops.mesh.primitive_cube_add()
         bpy.context.object.data.materials.append(bpy.data.materials.new("Skin"))

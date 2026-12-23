@@ -142,6 +142,9 @@ class ModelImportTests(unittest.TestCase):
         self.assertTrue(os.path.samefile(model_import._sidecar_color("Body", src), color))
         _png(os.path.join(tex, "Body_diffuse.png"))
         self.assertFalse(model_import._sidecar_color("Body", src))
+        plain = os.path.join(tex, "shoes_amiagel562006.png")
+        _png(plain)
+        self.assertTrue(os.path.samefile(model_import._sidecar_color("shoes_amiageL562006", src), plain))
 
     def test_unknown_extension(self):
         with self.assertRaises(ValueError):
