@@ -242,6 +242,31 @@ def test_list_heroes(tmp_path):
     assert [x.codename for x in again] == [x.codename for x in hs]
 
 
+def test_list_heroes_shows_unreleased_with_own_model(tmp_path, monkeypatch):
+    def entry(model, disabled=False, dev=False):
+        return {"model": model, "disabled": disabled, "dev": dev, "id": 1}
+
+    own, shared = "models/heroes_wip/artist/artist.vmdl", "models/heroes_wip/lash/lash.vmdl"
+    gen, gone = "models/heroes_wip/gen_man/gen_man.vmdl", "models/heroes_wip/druid/druid.vmdl"
+    info = {
+        "hero_lash": entry(shared),
+        "hero_artist": entry(own, dev=True),
+        "hero_wrecker": entry("models/heroes_staging/wrecker/wrecker.vmdl", disabled=True, dev=True),
+        "hero_skyrunner": entry(shared, disabled=True, dev=True),    # borrows a released hero's model
+        "hero_kali": entry(gen, disabled=True),                      # placeholder model
+        "hero_druid": entry(gone, disabled=True, dev=True),          # model not in the pak
+    }
+    pak = {e["model"] + "_c" for e in info.values()} - {gone + "_c"}
+    monkeypatch.setattr(heroes, "_pak_stamp", lambda root: "1:1")
+    monkeypatch.setattr(heroes, "load_hero_names", lambda root: {c: c[5:].title() for c in info})
+    monkeypatch.setattr(heroes, "_vdata_info", lambda *a: info)
+    monkeypatch.setattr(heroes.vpk, "VpkReader", lambda path: pak)
+    cache = str(tmp_path / "cache")
+    assert [h.short_name for h in heroes.list_heroes("dl", cache_dir=cache)] == ["artist", "lash", "wrecker"]
+    assert [h.short_name for h in heroes.list_heroes("dl", cache_dir=cache, include_unreleased=True)] == [
+        "artist", "kali", "lash", "skyrunner", "wrecker"]
+
+
 # --------------------------------------------------------------------------- package helpers
 GAMEINFO = ("GameInfo\n{\n\tFileSystem\n\t{\n\t\tSearchPaths\n\t\t{\n\t\t\tGame_LowViolence    citadel_lv\n"
             "            Game                citadel\n            Game                core\n\t\t}\n\t}\n}\n")

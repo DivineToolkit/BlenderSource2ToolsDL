@@ -21,6 +21,9 @@ from . import paths
 from ._run import ToolError, run_tool
 
 _CACHE: Dict[str, List["Hero"]] = {}
+# Bump when the rules below change, so lists cached by older rules are rebuilt.
+_LIST_RULES = 2
+_PLACEHOLDER_MODEL = "/gen_man/"
 _TOKEN = re.compile(r'^\s*"(hero_[A-Za-z0-9_]+):n"\s+"([^"]*)"', re.M)
 
 
@@ -133,13 +136,19 @@ def _scan_models(deadlock_root: str) -> Dict[str, str]:
     return found
 
 
+def _compiled(model: str) -> str:
+    return model + "_c" if model.endswith(".vmdl") else model
+
+
 def list_heroes(deadlock_root: str, s2v: Optional[str] = None, cache_dir: Optional[str] = None,
                 include_unreleased: bool = False, refresh: bool = False) -> List[Hero]:
     """Heroes with a display name and an existing model, sorted by display name.
 
-    ``include_unreleased`` also returns disabled / in-development entries (placeholder models).
+    Disabled / in-development heroes are listed when they have a model of their own (Violet, Baba).
+    ``include_unreleased`` also returns the ones that borrow a placeholder or another hero's model.
     """
-    key = "%s|%s|%s" % (os.path.abspath(deadlock_root), _pak_stamp(deadlock_root), include_unreleased)
+    key = "%s|%s|%s|r%d" % (os.path.abspath(deadlock_root), _pak_stamp(deadlock_root), include_unreleased,
+                            _LIST_RULES)
     if not refresh and key in _CACHE:
         return list(_CACHE[key])
     cache_dir = cache_dir or paths.default_cache_dir()
@@ -159,18 +168,18 @@ def list_heroes(deadlock_root: str, s2v: Optional[str] = None, cache_dir: Option
     info = _vdata_info(deadlock_root, s2v, cache_dir)
     reader = vpk.VpkReader(paths.deadlock_pak01(deadlock_root))
     scanned = _scan_models(deadlock_root) if not info else {}
+    released_models = {_compiled(m["model"]) for m in info.values() if not (m["disabled"] or m["dev"])}
     heroes: List[Hero] = []
     for code in sorted(set(info) | set(scanned)):
         meta = info.get(code, {})
-        model = meta.get("model", "") or scanned.get(code, "")
-        if model.endswith(".vmdl"):
-            model += "_c"
+        model = _compiled(meta.get("model", "") or scanned.get(code, ""))
         if not model or model not in reader:
             continue
         if code not in names:
             continue
         disabled, dev = meta.get("disabled", False), meta.get("dev", False)
-        if (disabled or dev) and not include_unreleased:
+        borrowed = _PLACEHOLDER_MODEL in model or model in released_models
+        if (disabled or dev) and borrowed and not include_unreleased:
             continue
         heroes.append(Hero(code, names[code], model, disabled, dev, meta.get("id", -1)))
     heroes.sort(key=lambda h: h.display_name.lower())
