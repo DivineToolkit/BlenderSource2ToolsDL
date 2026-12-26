@@ -36,6 +36,8 @@ FIT_SUFFIX = "_fit"
 ORIGIN_EPS = 0.01          # metres: joints this close to the origin are world-origin helpers (they stay put)
 SNAP_EPS = 0.005           # metres: root-level joints this close to a mapped joint follow it
 AIM_EPS = 0.01             # metres: a mapped child this close to its parent gives no direction to aim at
+RIGID_TOL = 0.02           # relative error under which joints count as the hero's own layout
+RIGID_SPREAD = 0.03        # children closer to one line than this do not tell the roll
 IN_HAND = 0.1              # metres: a weapon this close to the weapon bone is held
 NEAR_HAND = 0.6            # metres: a part this far from the hand can still belong to a held weapon
 BIND_METHODS = ("retarget", "hero_transfer", "auto")
@@ -351,11 +353,64 @@ def _pick_aim(j, mapped, D, children, s2):
     return min(cands, key=lambda c: (D[c] - D[j]).length)
 
 
+def _rigid_turn(src, dst):
+    """(rotation, scale) taking the vectors ``src`` onto ``dst``, or None when they are not the same shape or are
+    too close to one line to tell the roll."""
+    import numpy as np
+    a, b = np.array([v[:] for v in src]), np.array([v[:] for v in dst])
+    size = np.linalg.norm(a)
+    if len(a) < 2 or size < 1e-6:
+        return None
+    u, _s, vt = np.linalg.svd(a.T @ b)
+    flip = np.diag([1.0, 1.0, np.sign(np.linalg.det(vt.T @ u.T))])
+    rot = vt.T @ flip @ u.T
+    scale = np.linalg.norm(b) / size
+    spread = np.linalg.svd(a, compute_uv=False)[1]
+    if spread < RIGID_SPREAD * size or np.linalg.norm(a @ rot.T * scale - b) > RIGID_TOL * spread * scale:
+        return None
+    return Matrix(rot.tolist()).to_quaternion(), float(scale)
+
+
+def _hero_pose(joints, par, children, mapped, D, F):
+    """{joint: (rotation, scale)} for the parts of the model that are the hero's own skeleton in another pose.
+
+    A joint whose children keep the hero's layout has one exact rotation, roll included.  Below it, a joint with a
+    single child swings from its parent's rotation and an end joint keeps it."""
+    out = {}
+    for j in joints:
+        if j not in mapped:
+            continue
+        kids = [c for c in _mapped_descendants(j, mapped, children)
+                if D[c].length >= ORIGIN_EPS and (D[c] - D[j]).length > AIM_EPS]
+        turn = _rigid_turn([D[c] - D[j] for c in kids], [F[c] - F[j] for c in kids])
+        if turn is not None:
+            out[j] = turn
+            continue
+        a = par[j]
+        while a is not None and a not in mapped:
+            a = par[a]
+        if a not in out:
+            continue
+        q, r = out[a]
+        seg = D[j] - D[a]
+        if (F[a] + (q @ seg) * r - F[j]).length > RIGID_TOL * seg.length * r + 1e-4:
+            continue
+        if not kids:
+            out[j] = (q, r)
+            continue
+        far = max(kids, key=lambda c: (D[c] - D[j]).length)
+        old, new = q @ (D[far] - D[j]), F[far] - F[j]
+        if abs(new.length / (old.length * r) - 1.0) <= RIGID_TOL:
+            out[j] = (_arc(old, new) @ q, r)
+    return out
+
+
 def auto_fit(fit_arm, custom_arm, bone_map, scale_model=None):
     """Place the hero joints of ``fit_arm`` onto the custom skeleton ``custom_arm``.
 
     * every hero joint that ``bone_map`` ({source name: hero name}) maps goes to the position of its source joint
       and is aimed at its mapped child with the MINIMAL rotation (hero axis convention kept);
+    * where the model has the hero's own joints in another pose, the exact rotation (with roll) is used instead;
     * every other joint (twist, helpers, end bones, fingers, cloth, props ...) is placed relative to its nearest
       mapped ancestor: the hero's default offset, rotated and scaled with that ancestor's segment;
     * root-level joints stay where the hero has them (root_motion at the origin), unless they sit exactly on a
@@ -384,9 +439,9 @@ def auto_fit(fit_arm, custom_arm, bone_map, scale_model=None):
     ident = (Quaternion(), 1.0)
 
     # --- frames (rotation q, scale r) of the mapped joints
-    frame = {}
+    frame = _hero_pose(joints, par, children, mapped, D, F)
     for j in joints:
-        if j not in mapped:
+        if j not in mapped or j in frame:
             continue
         aim = _pick_aim(j, mapped, D, children, s2)
         # a child sitting on this joint gives no direction: aim further down that branch

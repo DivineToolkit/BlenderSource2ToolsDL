@@ -255,6 +255,37 @@ class RigTests(unittest.TestCase):
             want = bpos(self.arm, child) - bpos(self.arm, parent)
             self.assertTrue(close(new_dir.normalized(), want.normalized(), 1e-4), (parent, child))
 
+    def test_auto_fit_recovers_the_pose_of_the_heros_own_skeleton(self):
+        table = HERO + [("tie_L", 11, (2, 13, 45)), ("finger_0_L", 12, (1, 17, 37)), ("finger_1_L", 33, (1, 18, 35)),
+                        ("thumb_0_L", 12, (2, 15, 38))]
+        res = importer.import_scene(S.Scene(skeleton=_skeleton(table), meshes=[_mesh(table, "b2")]),
+                                    {"name": "own_hero", "kind": "hero", "textures": False})
+        arm = sf.create_fit_skeleton(res["collection"])["armature"]
+        pos = {n: Vector(w) for n, _p, w in table}
+        lift = Quaternion((1, 0, 0), math.radians(60))
+        bend = Quaternion((0.3, 0.2, 1), math.radians(50)) @ lift
+        turn = {"arm_upper_L": lift, "arm_lower_L": bend, "hand_L": bend, "finger_0_L": bend}
+        turned, posed = [], []
+        for n, p, w in table:                       # turns are world rotations, handed down to the children
+            q = turn.get(n) or (turned[p] if p >= 0 else Quaternion())
+            at = posed[p][2] + turned[p] @ (pos[n] - pos[table[p][0]]) if p >= 0 else Vector(w)
+            turned.append(q)
+            posed.append((n, p, at))
+        src = importer.import_scene(S.Scene(skeleton=_skeleton(posed, rotate=False), meshes=[_mesh(posed, "c2")]),
+                                    {"name": "own_custom", "kind": "custom", "textures": False})["armature"]
+        names = [n for n, _p, _w in table if n != "weapon_target_hand_L"]
+        sf.auto_fit(arm, src, {n: n for n in names})
+        dw = sf.default_worlds(arm)
+        to_bl = Matrix([convert.pos_to_bl(v) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]).transposed().normalized()
+        for n, q in zip([t[0] for t in table], turned):
+            if n not in names:
+                continue
+            f = rig.frame_of(arm.data.bones[n])
+            self.assertTrue(close(f.translation, bpos(src, n)), n)
+            want = to_bl @ q.to_matrix() @ to_bl.transposed() @ dw[n].to_3x3()
+            for r in range(3):
+                self.assertTrue(close(f.to_3x3()[r], want[r], 2e-3), n)
+
     # ---- bind
     def test_bind_retarget_keeps_mesh_shape(self):
         orig = points(self.custom["meshes"][0])
