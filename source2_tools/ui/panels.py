@@ -332,6 +332,7 @@ class SOURCE2_PT_build(_Panel, bpy.types.Panel):
         row = col.row()
         row.scale_y = 1.5
         row.operator("source2.build", text="BUILD", icon="EXPORT")
+        col.operator("source2.build", text="Export source only", icon="FILE_FOLDER").source_only = True
         log = context.window_manager.get("s2_log", "")
         if log:
             box = col.box()

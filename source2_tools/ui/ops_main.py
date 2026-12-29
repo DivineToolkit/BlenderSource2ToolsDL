@@ -277,6 +277,15 @@ class SOURCE2_OT_build(bpy.types.Operator):
     bl_idname = "source2.build"
     bl_label = "Build"
 
+    source_only: BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, context, properties):
+        if properties.source_only:
+            return ("Save the .vmdl, .dmx, materials and textures to the folder above without compiling, to finish "
+                    "the mod in ModelDoc yourself. Doesn't need the CS2 Workshop Tools")
+        return cls.__doc__
+
     def execute(self, context):
         p = _props(context)
 
@@ -284,27 +293,32 @@ class SOURCE2_OT_build(bpy.types.Operator):
             sw = state.swap()
             if not p.mod_name.strip():
                 raise state.UserError("Give your mod a name.")
+            if self.source_only and not p.export_dir.strip():
+                raise state.UserError("Pick a folder in Save files to.")
             if not len(p.mesh_rows):
                 bpy.ops.source2.refresh_build()
             repl = [r.mesh for r in p.mesh_rows if r.replace]
             log = state.log_to(self)
-            with state.progress("Build") as pr:
+            with state.progress("Export" if self.source_only else "Build") as pr:
                 res = hw.build_mod(sw, p.mod_name.strip(), replace_meshes=repl or None, install=p.install, log=log,
                                    progress=pr, keep_shape=p.keep_shape, jiggle_mode=p.jiggle_mode,
                                    cloth_collision=p.cloth_collision, cloth_sheets=p.cloth_sheets,
                                    wide_chains=p.wide_chains, physics_feel=state.physics_feel(p),
                                    body_collision=p.body_collision, wind=p.wind,
                                    physics_stiffness={k: p.phys_stiffness for k in physics.KINDS},
-                                   export_dir=bpy.path.abspath(p.export_dir) if p.export_dir.strip() else "")
+                                   export_dir=bpy.path.abspath(p.export_dir) if p.export_dir.strip() else "",
+                                   source_only=self.source_only)
             if not res.ok:
                 raise RuntimeError(res.errors[0] if res.errors else "build failed")
-            bpy.ops.source2.refresh_mods()
             for c in res.checks:
                 self.report({"WARNING"}, c)
+            if self.source_only:
+                return "Source saved to %s" % res.exported
+            bpy.ops.source2.refresh_mods()
             msg = ("Built and installed: %s" % res.installed) if res.installed else ("Built: %s" % res.vpk)
             return msg + (", files saved to %s" % res.exported if res.exported else "") + (
                 ". %d thing(s) to look at before you play" % len(res.checks) if res.checks else "")
-        return state.run(self, "Build", go)
+        return state.run(self, "Export" if self.source_only else "Build", go)
 
 
 def _paks():

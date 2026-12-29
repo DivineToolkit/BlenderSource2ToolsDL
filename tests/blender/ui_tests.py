@@ -244,6 +244,32 @@ class WorkflowUITests(_Base):
                             if s.material and s.material.node_tree for n in s.material.node_tree.nodes))
         self.assertEqual(bpy.ops.source2.fit(), {"FINISHED"})
 
+    def test_export_source_only_without_cs2(self):
+        from unittest import mock
+        from source2_tools.bl import anim
+        from source2_tools.core.pipeline import paths, vmdl
+        p = bpy.context.scene.source2
+        bpy.ops.source2.import_hero(code="necro")
+        bpy.ops.source2.import_model(filepath=os.path.join(NECRO, "necro_head3.dmx"))
+        bpy.ops.source2.fit()
+        bpy.ops.source2.bind()
+        p.mod_name = "uitest"
+        self.assertEqual(bpy.ops.source2.build(source_only=True), {"CANCELLED"})        # no folder chosen
+        p.export_dir = os.path.join(self.ws, "export")
+        act = bpy.data.actions.new("mine")
+        act[anim.PROP_REPLACES], act["s2_replaces_on"] = "idle", state.fit().name
+        with mock.patch.object(paths, "find_cs2", return_value=None):
+            self.assertRaisesRegex(RuntimeError, "CS2 folders not found", bpy.ops.source2.build)
+            self.assertEqual(bpy.ops.source2.build(source_only=True), {"FINISHED"})
+        self.assertIn("not part of the source: idle", bpy.context.window_manager.get("s2_log", ""))
+        out = os.path.join(p.export_dir, "necro_uitest")
+        self.assertEqual(os.listdir(out), ["content"])
+        content = os.path.join(out, "content")
+        doc = vmdl.load(os.path.join(content, "models", "heroes_wip", "necro", "necro.vmdl"))
+        files = [f for f in vmdl.referenced_files(doc) if f.lower().endswith(".dmx")]
+        self.assertTrue(any(f.endswith("necro_uitest.dmx") for f in files))
+        self.assertEqual([f for f in files if not os.path.isfile(os.path.join(content, *f.split("/")))], [])
+
     @unittest.skipUnless(os.environ.get("S2_SLOW"), "full build: set S2_SLOW=1 (runs Valve's compiler)")
     def test_full_build_without_install(self):
         from source2_tools.core.pipeline import paths

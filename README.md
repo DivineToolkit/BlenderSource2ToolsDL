@@ -236,6 +236,10 @@ material becomes one in-game material, using the image plugged into its **Base C
    compiled `.vmdl_c`, `.vmat_c` and `.vtex_c`).
 5. Click **BUILD**.
 
+**Compile it yourself.** *Export source only* writes just the `content` folder to **Save files to** and stops: nothing
+is compiled or installed, and the CS2 Workshop Tools aren't needed. Open the `.vmdl` in the ModelDoc of your choice.
+Animations you replaced are not included.
+
 It handles all the boring stuff: textures, materials, the model, and packing it into a mod file in your Deadlock
 addons folder. The hero keeps all their animations, abilities, hitboxes and effects.
 

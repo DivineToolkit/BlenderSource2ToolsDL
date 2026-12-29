@@ -715,16 +715,24 @@ def _check_model(scene, twins, hero_col, info, st, log):
     return checks.check_model(scene, hero_skeleton(hero_col), twins, idle)
 
 
+def _replaced_clips(code):
+    """The animations made to replace this hero's: ``{clip name: (action, armature)}``."""
+    from . import anim
+    out = {}
+    for name, (act, arm) in anim.replacements().items():
+        owner = anim.codename_of(arm)
+        if not owner or short_code(owner) == short_code(code):
+            out[name] = (act, arm)
+    return out
+
+
 def _build_clips(code, info, deadlock_root, cs2_root, mod_dir, st, log, progress=None, problems=None):
     """Compile the animations made to replace the hero's (``anim.replacements``): ``{game path: file}``."""
     from ..core.pipeline import clips
     from . import anim
     tracks, own_length = {}, set()
     folder = os.path.dirname(info["vmdl_rel"]) + "/clips/"
-    for name, (act, arm) in anim.replacements().items():
-        owner = anim.codename_of(arm)
-        if owner and short_code(owner) != short_code(code):
-            continue
+    for name, (act, arm) in _replaced_clips(code).items():
         moved = anim.moved_bones(act, arm)
         if moved:
             log("WARNING: the skeleton was fitted again after animation %s was made (%s): it will look different, "
@@ -803,7 +811,7 @@ def export_build(mod_dir, ship, out_dir):
 def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, progress=None, settings=None,
               jiggle_mode="chain", physics_stiffness=None, keep_shape=False,
               cloth_collision=False, export_dir="", cloth_sheets=False, wide_chains=False, physics_feel=None,
-              body_collision=False, wind=0.0):
+              body_collision=False, wind=0.0, source_only=False):
     """Export -> materials -> vmdl -> compile -> pack (-> install).  Never raises: see ``BuildResult``.
     Physics bones on the swap's skeleton (``bl.physics``) are written as cloth chains; ``jiggle_mode="jiggle"``
     writes ModelDoc JiggleBone nodes for the jiggle kinds instead, ``physics_stiffness`` = {kind: multiplier}.
@@ -811,7 +819,8 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
     ``cloth_collision``: skirts and coats collide with capsules fitted to the model's legs.
     ``cloth_sheets``: skirts and coats are simulated as one surface (``core.cloth_proxy``); ``wide_chains``: tails,
     ribbons and accessories get a width that keeps them from twisting.
-    ``export_dir``: also save the sources and compiled files to ``<export_dir>/<hero>_<mod>`` (``export_build``)."""
+    ``export_dir``: also save the sources and compiled files to ``<export_dir>/<hero>_<mod>`` (``export_build``).
+    ``source_only``: save the sources to ``export_dir`` and stop there: nothing is compiled, CS2 is not needed."""
     from ..core.pipeline import compile as s2compile
     from ..core.pipeline import compiled, package, paths, vmdl
     from . import materials_export, physics, validate
@@ -830,8 +839,10 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
         slug = sanitize_name(mod_name)
         if not mod_name or not slug:
             raise WorkflowError("Enter a mod name.")
+        if source_only and not export_dir:
+            raise WorkflowError("Choose a folder to save the source to.")
         dl, cs2 = st.deadlock_root(), st.cs2_root()
-        if not dl or not cs2:
+        if not source_only and (not dl or not cs2):
             raise WorkflowError("Deadlock / CS2 folders not found (Settings).")
         mod_dir = os.path.join(info["workspace"], code, "mod_%s" % slug)
         res.mod_dir = mod_dir
@@ -978,6 +989,19 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                                                  body=body_collision, wind=wind, log=say)
         vmdl.save(doc, vp)
         say("vmdl: %s -> %s; removed %s" % (main, dmx_rel, ", ".join(rm) or "nothing"))
+
+        if source_only:
+            _step(progress, 0.9, "Saving files")
+            skipped = sorted(_replaced_clips(code))
+            if skipped:
+                res.checks.append("Replaced animations are not part of the source: " + ", ".join(skipped))
+            for c in res.checks:
+                say("CHECK: " + c)
+            res.exported = export_build(mod_dir, {}, os.path.join(export_dir, "%s_%s" % (code, slug)))
+            say("saved sources to " + res.exported)
+            res.ok = True
+            _step(progress, 1.0, "Done")
+            return res
 
         _step(progress, 0.5, "Compiling with resourcecompiler (this can take several minutes)...")
         say("compiling addon %s ..." % res.addon)
