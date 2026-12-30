@@ -169,8 +169,8 @@ def test_native_cloth_keeps_runtime_weights():
     assert scene.skeleton.bones[weighted_index].name == "braid"
 
 
-def test_hidden_props_stay_on_the_hero_bones():
-    """A twin copies no scale: what the animations scale to nothing has to stay on the hero's own bones."""
+def test_props_stay_on_the_hero_bones():
+    """A twin copies rotation only: what the animations hide or carry around has to stay on the hero's own bones."""
     from source2_tools.core import proportions
 
     def rig(arm):
@@ -180,7 +180,7 @@ def test_hidden_props_stay_on_the_hero_bones():
     scene = S.Scene(skeleton=rig(10))
     scene.meshes.append(S.Mesh("m", positions=[(0, 10, 40), (0, 12, 41), (0, 13, 41)],
                                weights=[[(1, 1.0)], [(2, 1.0)], [(3, 1.0)]]))
-    twins = proportions.keep_proportions(scene, rig(20), ground=False, hidden={"Bottle"})
+    twins = proportions.keep_proportions(scene, rig(20), ground=False, props={"Bottle"})
     assert [t.source for t in twins] == ["pelvis", "hand"]
     names = [b.name for b in scene.skeleton.bones]
     assert [names[vw[0][0]] for vw in scene.meshes[0].weights] == ["hand_fit", "bottle", "cork"]

@@ -5,14 +5,16 @@ The DMX skeleton is already in Source space, so no axis conversion is needed (un
 """
 from __future__ import annotations
 
+import math
 import os
-from typing import List, Optional, Set
+from typing import List, Mapping, Optional, Sequence, Set
 
 from ..scene import AnimFrame, quat_normalize
 from . import dmx
 from .gltf import NamedAnimation, _slerp
 
 HIDDEN_SCALE = 0.02          # a bone scaled below this shows nothing
+MOVED_DISTANCE = 12.0         # inches; body bones stay well below this
 
 
 def _joint_names(root):
@@ -123,10 +125,22 @@ def load_animations(path, names: Optional[List[str]] = None, fps: Optional[float
     return out
 
 
-def hidden_bones(folder, skip=()) -> Set[str]:
-    """Bones that some clip below ``folder`` scales to nothing: how heroes hide a prop that is part of their body
-    mesh.  ``skip``: files to leave out (the render meshes), relative to ``folder``."""
+def _is_additive(positions, rest) -> bool:
+    """Additive clips hold offsets, so most of their bones sit near zero instead of at their rest position."""
+    ratios = sorted(math.hypot(*v[0]) / math.hypot(*rest[b]) for b, v in positions.items()
+                    if b in rest and math.hypot(*rest[b]) > 1.0)
+    return bool(ratios) and ratios[len(ratios) // 2] < 0.5
+
+
+def prop_bones(folder, rest: Mapping[str, Sequence[float]], skip=(), still=()) -> Set[str]:
+    """Bones that some clip below ``folder`` scales to nothing (how heroes hide a prop that is part of their body
+    mesh) or moves far from where they rest on their parent (a crossbow taken from the back into the hands).
+
+    ``rest``: the hero's bones and their rest position on the parent.  ``skip``: files to leave out (the render
+    meshes), relative to ``folder``.  ``still``: bones whose moves don't count (body, cloth)."""
     skip = {os.path.normcase(os.path.join(folder, *s.split("/"))) for s in skip}
+    rest = {b.lower(): p for b, p in rest.items()}
+    still = {b.lower() for b in still}
     out = set()
     for at, _dirs, files in os.walk(folder):
         for name in files:
@@ -138,11 +152,21 @@ def hidden_bones(folder, skip=()) -> Set[str]:
             except (dmx.DmxError, OSError):
                 continue
             for clip in alist.get("animations") or [] if alist is not None else []:
+                positions = {}
                 for ch in clip.get("channels") or []:
-                    bone, log = ch.get("toElement"), ch.get("log")
-                    if ch.get("toAttribute") != "scale" or bone is None or log is None or bone.name in out:
+                    bone, log, attr = ch.get("toElement"), ch.get("log"), ch.get("toAttribute")
+                    if attr not in ("scale", "position") or bone is None or log is None:
                         continue
                     lay = _layer(log)
-                    if lay is not None and min(lay.get("values") or [1.0]) < HIDDEN_SCALE:
-                        out.add(bone.name)
+                    values = lay.get("values") if lay is not None else None
+                    if not values:
+                        continue
+                    if attr == "position":
+                        positions[bone.name.lower()] = values
+                    elif min(values) < HIDDEN_SCALE:
+                        out.add(bone.name.lower())
+                if _is_additive(positions, rest):
+                    continue
+                out.update(b for b, v in positions.items() if b in rest and b not in still and b not in out
+                           and max(math.dist(p, rest[b]) for p in v) > MOVED_DISTANCE)
     return out

@@ -245,7 +245,7 @@ def test_unplayable_clips_hidden(tmp_path):
     assert not anim_export.clips_probed("necro", ws)
 
 
-def test_hidden_bones(tmp_path):
+def test_hidden_props(tmp_path):
     E = dmx.Element
 
     def clip(path, scales):
@@ -271,4 +271,35 @@ def test_hidden_bones(tmp_path):
     clip(tmp_path / "animation" / "ag2" / "cast.dmx", {"jar": [1.0, 0.0, 1.0], "bottle": [1.3]})
     clip(tmp_path / "models" / "body.dmx", {"skipped": [0.0]})
     (tmp_path / "broken.dmx").write_bytes(b"not a dmx")
-    assert dmx_anim.hidden_bones(str(tmp_path), ["models/body.dmx"]) == {"bottle", "jar"}
+    assert dmx_anim.prop_bones(str(tmp_path), {}, ["models/body.dmx"]) == {"bottle", "jar"}
+
+
+def test_carried_props(tmp_path):
+    """Props the animations carry to another bone; additive clips hold offsets and say nothing about it."""
+    E = dmx.Element
+    rest = {"Hand": (10, 0, 0), "arm": (12, 0, 0), "bow": (0, 20, 0)}
+
+    def clip(name, positions):
+        channels = []
+        for bone, values in positions.items():
+            layer = E("DmeVector3LogLayer")
+            layer.set("values", "vector3_array", values)
+            log = E("DmeVector3Log")
+            log.set("layers", "element_array", [layer])
+            ch = E("DmeChannel", bone + "_p")
+            ch.set("toElement", "element", E("DmeTransform", bone))
+            ch.set("toAttribute", "string", "position")
+            ch.set("log", "element", log)
+            channels.append(ch)
+        anim, alist, root = E("DmeChannelsClip", "clip"), E("DmeAnimationList"), E("DmElement", "root")
+        anim.set("channels", "element_array", channels)
+        alist.set("animations", "element_array", [anim])
+        root.set("animationList", "element", alist)
+        dmx.save(root, str(tmp_path / name))
+
+    clip("aim_add.dmx", {"hand": [(0, 0, 0)], "arm": [(0, 0, 0)], "bow": [(0, 0, 0)]})
+    clip("idle.dmx", {"hand": [(10, 0, 0)], "arm": [(12, 1, 0)], "bow": [(0, 20, 0)]})
+    assert dmx_anim.prop_bones(str(tmp_path), rest) == set()
+    clip("ult.dmx", {"hand": [(10, 0, 0)], "arm": [(12, 0, 0)], "bow": [(0, 20, 0), (40, 20, 0)]})
+    assert dmx_anim.prop_bones(str(tmp_path), rest) == {"bow"}
+    assert dmx_anim.prop_bones(str(tmp_path), rest, still=["Bow"]) == set()

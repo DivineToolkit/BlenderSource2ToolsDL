@@ -140,6 +140,7 @@ hero's bone lengths. So Build (with *Keep the model's proportions* ticked, the d
 set of bones with its own lengths that only copy the *rotations* of the hero's bones. A short neck stays short and
 long legs stay long, while the body still follows every animation. Effects that are attached to the hero's bones
 (weapon, hand glow) stay where the hero has them, so they can sit a little off a model with very different arms.
+The same goes for props the animations carry around, like Venator's crossbow going from the back into the hands.
 
 *Loose hands* makes the fingers follow the hand instead of the hero's finger animation: handy for hands hidden in
 long sleeves or mittens.

@@ -49,12 +49,12 @@ def _local(parent_world, world):
 
 def keep_proportions(scene: S.Scene, hero: S.Skeleton, extra: Iterable[str] = (), root: str = "pelvis",
                      ground: bool = True, native_cloth: Iterable[str] = (),
-                     hidden: Iterable[str] = ()) -> List[Twin]:
+                     props: Iterable[str] = ()) -> List[Twin]:
     """Rewrite ``scene`` (meshes skinned to a fitted copy of the hero skeleton) IN PLACE as described above.
 
     ``hero``: the hero's own skeleton (same bone names).  ``extra``: names of bones that are not hero bones
     (physics bones); they stay rigid with the bone they hang from.  Only bones at or below ``root`` get twins.
-    ``hidden``: hero bones the animations scale to nothing to hide a prop.  Twins copy no scale, so these and the
+    ``props``: hero bones the animations hide by scale or carry around.  Twins copy rotation only, so these and the
     bones below them get none: what is skinned to them sits where the hero has it.
     ``ground``: shift the body so the ankles keep the hero's height (feet stay on the floor).
     Returns the twins, parents first ([] when there is nothing to do).
@@ -75,11 +75,11 @@ def keep_proportions(scene: S.Scene, hero: S.Skeleton, extra: Iterable[str] = ()
     below = [False] * n
     for i, b in enumerate(sk.bones):
         below[i] = i == r or (b.parent >= 0 and below[b.parent])
-    hidden = {h.lower() for h in hidden}
+    props = {p.lower() for p in props}
     on_hero = [False] * n
     for i, b in enumerate(sk.bones):
         on_hero[i] = (below[i] and i != r and not is_extra[i] and names[i].lower() in hero_idx
-                      and (names[i].lower() in hidden or on_hero[b.parent]))
+                      and (names[i].lower() in props or on_hero[b.parent]))
     used = [False] * n
     for m in scene.meshes:
         for vw in m.weights:

@@ -901,9 +901,12 @@ def build_mod(swap_col, mod_name, replace_meshes=None, install=False, log=None, 
                     a = groups.mesh_armature(m)
                     if a is not None:
                         extra.update(rig.s2_name(b) for b in physics.extra_bones(a))
-                twins = proportions.keep_proportions(scene, hero_skeleton(hero_col), extra,
-                                                     native_cloth=vmdl.cloth_joint_names(src_doc, info["hero_dir"]),
-                                                     hidden=dmx_anim.hidden_bones(info["hero_dir"], vmdl.mesh_files(src_doc)))
+                hero_sk = hero_skeleton(hero_col)
+                cloth = vmdl.cloth_joint_names(src_doc, info["hero_dir"])
+                still = cloth | {b.name for b in hero_sk.bones if _BODY_BONE.match(b.name)}
+                props = dmx_anim.prop_bones(info["hero_dir"], {b.name: b.position for b in hero_sk.bones},
+                                            vmdl.mesh_files(src_doc), still)
+                twins = proportions.keep_proportions(scene, hero_sk, extra, native_cloth=cloth, props=props)
                 say("keep shape: %d bones follow the hero's animation at the model's own proportions" % len(twins))
         own_proxies, scene.meshes[len(meshes):] = scene.meshes[len(meshes):], []
         arms = []
